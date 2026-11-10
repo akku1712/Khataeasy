@@ -4,6 +4,9 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { StorageService } from './services/storage';
 import {
   UserProfile,
@@ -190,6 +193,104 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  // Android Native Integration (Status Bar, Back Navigation)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    // Configure Status Bar
+    StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: '#ffffff' }).catch(() => {});
+
+    // Android Hardware Back Button Listener
+    const backListenerPromise = CapacitorApp.addListener('backButton', () => {
+      // 1. Close any open modal in order of priority
+      if (selectedCustomer) {
+        setSelectedCustomer(null);
+        return;
+      }
+      if (selectedSupplier) {
+        setSelectedSupplier(null);
+        return;
+      }
+      if (isTransactionFlowOpen) {
+        setIsTransactionFlowOpen(false);
+        return;
+      }
+      if (isAddCustomerOpen) {
+        setIsAddCustomerOpen(false);
+        return;
+      }
+      if (isAddSupplierOpen) {
+        setIsAddSupplierOpen(false);
+        return;
+      }
+      if (isMoreMenuOpen) {
+        setIsMoreMenuOpen(false);
+        return;
+      }
+      if (isLanguageModalOpen) {
+        setIsLanguageModalOpen(false);
+        return;
+      }
+      if (isProfileModalOpen) {
+        setIsProfileModalOpen(false);
+        return;
+      }
+      if (isVoiceEntryOpen) {
+        setIsVoiceEntryOpen(false);
+        return;
+      }
+      if (isPlansModalOpen) {
+        setIsPlansModalOpen(false);
+        return;
+      }
+      if (reminderCustomer) {
+        setReminderCustomer(null);
+        return;
+      }
+      if (passbookCustomer) {
+        setPassbookCustomer(null);
+        return;
+      }
+      if (isSupplierTxModalOpen) {
+        setIsSupplierTxModalOpen(false);
+        return;
+      }
+      if (isAddProductOpen) {
+        setIsAddProductOpen(false);
+        return;
+      }
+      // 2. If in non-home tab, return to home
+      if (currentTab !== 'home' && currentTab !== 'p_home') {
+        setCurrentTab(user.preferredMode === 'personal' ? 'p_home' : 'home');
+        return;
+      }
+      // 3. If on home and nothing is open, exit app
+      CapacitorApp.exitApp();
+    });
+
+    return () => {
+      backListenerPromise.then(handle => handle.remove()).catch(() => {});
+    };
+  }, [
+    selectedCustomer,
+    selectedSupplier,
+    isTransactionFlowOpen,
+    isAddCustomerOpen,
+    isAddSupplierOpen,
+    isMoreMenuOpen,
+    isLanguageModalOpen,
+    isProfileModalOpen,
+    isVoiceEntryOpen,
+    isPlansModalOpen,
+    reminderCustomer,
+    passbookCustomer,
+    isSupplierTxModalOpen,
+    isAddProductOpen,
+    currentTab,
+    user.preferredMode
+  ]);
 
   // Mode switching
   const handleToggleMode = (newMode: AppMode) => {
