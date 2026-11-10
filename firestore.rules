@@ -1,0 +1,237 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // KHATAEASY SECURITY RULES ARCHITECTURE
+    // Zero-Trust ABAC (Attribute-Based Access Control)
+    // Multi-tenant Shop and Personal Data Isolation
+    // ==========================================
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isShopOwner(shopId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/shops/$(shopId)) &&
+        get(/databases/$(database)/documents/shops/$(shopId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Users Collection ---
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId);
+      allow create: if isSignedIn() && request.auth.uid == userId
+        && incoming().id == userId
+        && incoming().phoneNumber is string
+        && incoming().name is string
+        && incoming().name.size() <= 100;
+      allow update: if isSignedIn() && request.auth.uid == userId
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'language', 'activeShopId', 'preferredMode', 'hasCompletedOnboarding', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- Shops Collection ---
+    match /shops/{shopId} {
+      allow read: if isSignedIn() && (resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(shopId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().name is string && incoming().name.size() <= 100
+        && incoming().currency == 'INR';
+      allow update: if isShopOwner(shopId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'phoneNumber', 'address', 'upiId', 'gstNumber', 'isGstEnabled', 'updatedAt']);
+      allow delete: if isShopOwner(shopId);
+    }
+
+    // --- Customers Collection ---
+    match /customers/{customerId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(customerId)
+        && isShopOwner(incoming().shopId)
+        && incoming().name is string && incoming().name.size() <= 100
+        && incoming().phoneNumber is string && incoming().phoneNumber.size() <= 15
+        && incoming().currentBalancePaise is int;
+      allow update: if isSignedIn() && isShopOwner(existing().shopId)
+        && incoming().shopId == existing().shopId
+        && incoming().currentBalancePaise is int;
+      allow delete: if isSignedIn() && isShopOwner(existing().shopId);
+    }
+
+    // --- Customer Transactions (Immutable Financial Ledger) ---
+    match /customerTransactions/{txId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(txId)
+        && isShopOwner(incoming().shopId)
+        && (incoming().type == 'UDHAAR' || incoming().type == 'JAMA')
+        && incoming().amountPaise is int && incoming().amountPaise > 0
+        && (!('description' in incoming()) || (incoming().description is string && incoming().description.size() <= 80))
+        && incoming().createdBy == request.auth.uid;
+      // Financial transactions are strictly append-only to preserve ledger integrity!
+      allow update, delete: if false;
+    }
+
+    // --- Suppliers Collection ---
+    match /suppliers/{supplierId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(supplierId)
+        && isShopOwner(incoming().shopId)
+        && incoming().name is string && incoming().name.size() <= 100
+        && incoming().currentBalancePaise is int;
+      allow update: if isSignedIn() && isShopOwner(existing().shopId)
+        && incoming().shopId == existing().shopId
+        && incoming().currentBalancePaise is int;
+      allow delete: if isSignedIn() && isShopOwner(existing().shopId);
+    }
+
+    // --- Supplier Transactions (Immutable Financial Ledger) ---
+    match /supplierTransactions/{txId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(txId)
+        && isShopOwner(incoming().shopId)
+        && (incoming().type == 'PURCHASE' || incoming().type == 'PAYMENT')
+        && incoming().amountPaise is int && incoming().amountPaise > 0
+        && incoming().createdBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // --- Inventory Products ---
+    match /products/{productId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(productId)
+        && isShopOwner(incoming().shopId)
+        && incoming().name is string
+        && incoming().availableQuantity is number;
+      allow update: if isSignedIn() && isShopOwner(existing().shopId)
+        && incoming().shopId == existing().shopId
+        && incoming().availableQuantity is number;
+      allow delete: if isSignedIn() && isShopOwner(existing().shopId);
+    }
+
+    // --- Stock Movements (Immutable Audit Trail) ---
+    match /stockMovements/{movementId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(movementId)
+        && isShopOwner(incoming().shopId)
+        && incoming().quantityChange is number;
+      allow update, delete: if false;
+    }
+
+    // --- Bills / Invoices (Auditable, Cancellation Only Via Field Update) ---
+    match /bills/{billId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(billId)
+        && isShopOwner(incoming().shopId)
+        && incoming().finalAmountPaise is int && incoming().finalAmountPaise >= 0;
+      allow update: if isSignedIn() && isShopOwner(existing().shopId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationReason', 'cancelledAt']);
+      allow delete: if false;
+    }
+
+    // --- Cashbook Entries (Immutable Cash Register Ledger) ---
+    match /cashbookEntries/{entryId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(entryId)
+        && isShopOwner(incoming().shopId)
+        && (incoming().type == 'CASH_IN' || incoming().type == 'CASH_OUT')
+        && incoming().amountPaise is int && incoming().amountPaise >= 0;
+      allow update, delete: if false;
+    }
+
+    // --- Daily Cash Summaries ---
+    match /dailyCashSummaries/{summaryId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create, update: if isSignedIn() && isShopOwner(incoming().shopId);
+      allow delete: if isSignedIn() && isShopOwner(existing().shopId);
+    }
+
+    // --- Shop Expenses ---
+    match /shopExpenses/{expenseId} {
+      allow read, list: if isSignedIn() && isShopOwner(resource.data.shopId);
+      allow create: if isSignedIn() && isValidId(expenseId)
+        && isShopOwner(incoming().shopId)
+        && incoming().amountPaise is int && incoming().amountPaise > 0;
+      allow update, delete: if isSignedIn() && isShopOwner(existing().shopId);
+    }
+
+    // ==========================================
+    // PERSONAL MODE COLLECTIONS (User-Isolated)
+    // ==========================================
+
+    // --- Personal Transactions ---
+    match /personalTransactions/{txId} {
+      allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(txId)
+        && incoming().userId == request.auth.uid
+        && incoming().amountPaise is int && incoming().amountPaise > 0;
+      allow update: if isSignedIn() && existing().userId == request.auth.uid && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Bill Reminders ---
+    match /billReminders/{reminderId} {
+      allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(reminderId)
+        && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() && existing().userId == request.auth.uid && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Shopping Lists ---
+    match /shoppingLists/{listId} {
+      allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(listId)
+        && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() && existing().userId == request.auth.uid && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Savings Goals ---
+    match /savingsGoals/{goalId} {
+      allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(goalId)
+        && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() && existing().userId == request.auth.uid && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Borrowed & Lent Records ---
+    match /borrowedLentRecords/{recordId} {
+      allow read, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(recordId)
+        && incoming().userId == request.auth.uid
+        && incoming().amountPaise is int;
+      allow update: if isSignedIn() && existing().userId == request.auth.uid && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- Audit Logs (Append-Only) ---
+    match /auditLogs/{logId} {
+      allow read: if isSignedIn() && (
+        resource.data.actorId == request.auth.uid ||
+        (('shopId' in resource.data) && isShopOwner(resource.data.shopId))
+      );
+      allow create: if isSignedIn() && isValidId(logId)
+        && incoming().actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

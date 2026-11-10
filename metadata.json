@@ -1,0 +1,6 @@
+{
+  "name": "KhataEasy - Indian Digital Khata & Split Expenses",
+  "description": "Simple, offline-first digital business companion for Indian shopkeepers, retailers, friends and families. Manage customer credit (Udhaar/Jama), suppliers, split expenses, inventory, and passbooks in 8 Indian languages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
