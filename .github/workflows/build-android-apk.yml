@@ -25,41 +25,51 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # Step 1: Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js (v22)
+      # Step 2: Set up Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
 
-      - name: Setup Java JDK (v21)
+      # Step 3: Set up Java
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: 21
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # Step 4: Set up Android SDK
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Install dependencies
+      # Step 5: Install npm dependencies using the existing lockfile
+      - name: Install npm dependencies using the existing lockfile
         run: npm ci --legacy-peer-deps
 
+      # Step 6: Build React production application
       - name: Build React production application
         run: npm run build
 
-      - name: Sync Capacitor Android platform
+      # Step 7: Run Capacitor Android sync
+      - name: Run Capacitor Android sync
         run: npx cap sync android
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x android/gradlew
-
-      - name: Build Android Debug APK with Gradle
+      # Step 8: Build APK using Gradle assembleDebug
+      - name: Build APK using Gradle assembleDebug
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Verify generated APK
+      # Step 9: Verify APK exists
+      - name: Verify APK exists
         run: |
           if [ -f "android/app/build/outputs/apk/debug/app-debug.apk" ]; then
             echo "SUCCESS: app-debug.apk successfully generated!"
@@ -70,7 +80,8 @@ jobs:
             exit 1
           fi
 
-      - name: Upload Debug APK Artifact
+      # Step 10: Upload APK as a GitHub Actions artifact
+      - name: Upload APK as a GitHub Actions artifact
         uses: actions/upload-artifact@v4
         with:
           name: khataeasy-debug-apk
