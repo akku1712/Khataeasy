@@ -14,8 +14,9 @@ import {
   AlertCircle,
   Calendar,
   Clock,
-  ChevronRight,
-  Phone
+  Phone,
+  Mic,
+  Sparkles
 } from 'lucide-react';
 import { Customer, CustomerTransaction, Supplier, UserProfile } from '../../types';
 import { formatCurrency, paiseToRupees } from '../../utils/money';
@@ -37,6 +38,7 @@ interface HomeDashboardProps {
   onSelectCustomer: (customer: Customer) => void;
   onViewAllCustomers: () => void;
   onSendReminder: (customer: Customer) => void;
+  onOpenVoiceEntry?: () => void;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
@@ -55,6 +57,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onSelectCustomer,
   onViewAllCustomers,
   onSendReminder,
+  onOpenVoiceEntry,
 }) => {
   const t = getTranslation(user.language);
 
@@ -197,6 +200,35 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* PROMINENT NON-GENERATIVE VOICE KHATA BAR */}
+      {onOpenVoiceEntry && (
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 text-white flex flex-col sm:flex-row items-center justify-between gap-3 shadow-md shadow-purple-600/15">
+          <div className="flex items-center gap-3 text-center sm:text-left">
+            <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-xs flex items-center justify-center text-white shrink-0">
+              <Mic className="w-6 h-6 animate-pulse text-amber-300" />
+            </div>
+            <div>
+              <div className="font-extrabold text-sm sm:text-base flex items-center gap-2 justify-center sm:justify-start">
+                <span>Bol Kar Khata Likhein (Voice Khata)</span>
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 text-white">
+                  8 Languages
+                </span>
+              </div>
+              <p className="text-xs text-purple-200 mt-0.5">
+                Speak in your mother tongue: "Ramesh ko 500 udhaar" or "Suresh se 1200 jama"
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onOpenVoiceEntry}
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-black text-purple-900 bg-amber-300 hover:bg-amber-400 shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <Mic className="w-4 h-4" />
+            <span>Record by Voice</span>
+          </button>
+        </div>
+      )}
 
       {/* LARGE ACTION BUTTONS (6 Large accessible buttons) */}
       <div>

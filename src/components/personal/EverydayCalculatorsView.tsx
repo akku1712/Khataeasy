@@ -143,34 +143,34 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
       <div>
         <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
           <Calculator className="w-6 h-6 text-purple-600" />
-          Everyday Financial Calculators
+          {t.calculatorsTitle}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500">
-          Instant calculations for shopping discounts, GST tax, loan EMI &amp; percentages
+          {t.calculatorsSub2}
         </p>
       </div>
 
       {/* Tabs */}
       <div className="flex p-1 bg-slate-100 rounded-2xl overflow-x-auto scrollbar-none">
         {[
-          { id: 'basic' as const, label: 'Calculator', icon: Calculator },
-          { id: 'discount' as const, label: 'Discount', icon: Tag },
-          { id: 'gst' as const, label: 'GST Tax', icon: Receipt },
-          { id: 'emi' as const, label: 'Loan EMI', icon: Landmark },
-          { id: 'percent' as const, label: 'Percentage', icon: Percent },
-        ].map(t => {
-          const Icon = t.icon;
-          const isSel = activeTab === t.id;
+          { id: 'basic' as const, label: t.calcTabBasic, icon: Calculator },
+          { id: 'discount' as const, label: t.calcTabDiscount, icon: Tag },
+          { id: 'gst' as const, label: t.calcTabGst, icon: Receipt },
+          { id: 'emi' as const, label: t.calcTabEmi, icon: Landmark },
+          { id: 'percent' as const, label: t.calcTabPercent, icon: Percent },
+        ].map(tabItem => {
+          const Icon = tabItem.icon;
+          const isSel = activeTab === tabItem.id;
           return (
             <button
-              key={t.id}
-              onClick={() => setActiveTab(t.id)}
+              key={tabItem.id}
+              onClick={() => setActiveTab(tabItem.id)}
               className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center justify-center gap-1.5 ${
                 isSel ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
-              <span>{t.label}</span>
+              <span>{tabItem.label}</span>
             </button>
           );
         })}
@@ -274,12 +274,12 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
       {/* 2. DISCOUNT CALCULATOR */}
       {activeTab === 'discount' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs max-w-md mx-auto space-y-4">
-          <h2 className="font-bold text-base text-slate-900">Discount &amp; Sale Calculator</h2>
+          <h2 className="font-bold text-base text-slate-900">{t.discountCalcTitle}</h2>
 
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Original Price (₹)
+                {t.originalPrice} (₹)
               </label>
               <input
                 type="number"
@@ -291,7 +291,7 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Discount Percent (%)
+                {t.discountPercent} (%)
               </label>
               <input
                 type="number"
@@ -317,13 +317,13 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
 
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2 pt-3">
             <div className="flex justify-between text-xs">
-              <span className="text-slate-500">You Save:</span>
+              <span className="text-slate-500">{t.youSave}:</span>
               <span className="font-bold text-emerald-600">
                 {formatCurrency(rupeesToPaise(discSavings))}
               </span>
             </div>
             <div className="flex justify-between text-sm sm:text-base font-black text-slate-900 pt-2 border-t border-slate-200">
-              <span>Final Price:</span>
+              <span>{t.finalPrice}:</span>
               <span className="text-purple-700">
                 {formatCurrency(rupeesToPaise(discFinal))}
               </span>
@@ -335,16 +335,16 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
       {/* 3. GST CALCULATOR */}
       {activeTab === 'gst' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs max-w-md mx-auto space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-base text-slate-900">Indian GST Calculator</h2>
-            <div className="flex p-0.5 bg-slate-100 rounded-xl text-xs font-bold">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-bold text-base text-slate-900">{t.gstCalcTitle}</h2>
+            <div className="flex p-0.5 bg-slate-100 rounded-xl text-xs font-bold shrink-0">
               <button
                 onClick={() => setGstMode('EXCLUSIVE')}
                 className={`px-2.5 py-1 rounded-lg transition-all ${
                   gstMode === 'EXCLUSIVE' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                + GST (Add)
+                {t.addGst}
               </button>
               <button
                 onClick={() => setGstMode('INCLUSIVE')}
@@ -352,14 +352,14 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
                   gstMode === 'INCLUSIVE' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                - GST (Remove)
+                {t.removeGst}
               </button>
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Amount (₹)
+              {t.amount} (₹)
             </label>
             <input
               type="number"
@@ -370,7 +370,7 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">GST Slab</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">{t.gstSlab}</label>
             <div className="grid grid-cols-5 gap-1.5">
               {[3, 5, 12, 18, 28].map(r => (
                 <button
@@ -391,7 +391,7 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
 
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-slate-500">Net Amount:</span>
+              <span className="text-slate-500">{t.netAmount}:</span>
               <span className="font-bold text-slate-800">
                 {formatCurrency(rupeesToPaise(gstNet))}
               </span>
@@ -409,13 +409,13 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500 font-semibold">Total Tax:</span>
+              <span className="text-slate-500 font-semibold">{t.totalTax}:</span>
               <span className="font-bold text-emerald-600">
                 {formatCurrency(rupeesToPaise(gstTax))}
               </span>
             </div>
             <div className="flex justify-between text-sm sm:text-base font-black text-slate-900 pt-2 border-t border-slate-200">
-              <span>Total Price:</span>
+              <span>{t.totalPrice}:</span>
               <span className="text-purple-700">
                 {formatCurrency(rupeesToPaise(gstTotal))}
               </span>
@@ -427,12 +427,12 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
       {/* 4. LOAN EMI CALCULATOR */}
       {activeTab === 'emi' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs max-w-md mx-auto space-y-4">
-          <h2 className="font-bold text-base text-slate-900">Home / Personal / Bike Loan EMI</h2>
+          <h2 className="font-bold text-base text-slate-900">{t.emiCalcTitle}</h2>
 
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Loan Amount (Principal ₹)
+                {t.loanAmount} (₹)
               </label>
               <input
                 type="number"
@@ -445,7 +445,7 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Interest Rate (% p.a.)
+                  {t.interestRate}
                 </label>
                 <input
                   type="number"
@@ -457,7 +457,7 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tenure (Months)
+                  {t.tenureMonths}
                 </label>
                 <input
                   type="number"
@@ -472,7 +472,7 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
           <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-700 to-indigo-800 text-white space-y-3">
             <div>
               <span className="text-[11px] text-purple-200 font-bold uppercase block">
-                Monthly Loan EMI
+                {t.monthlyEmi}
               </span>
               <span className="text-2xl sm:text-3xl font-black text-white tabular-nums">
                 {formatCurrency(rupeesToPaise(monthlyEmi))}
@@ -481,13 +481,13 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
 
             <div className="pt-2 border-t border-white/20 grid grid-cols-2 gap-2 text-xs">
               <div>
-                <span className="text-purple-200 text-[11px] block">Total Interest</span>
+                <span className="text-purple-200 text-[11px] block">{t.totalInterest}</span>
                 <span className="font-bold tabular-nums">
                   {formatCurrency(rupeesToPaise(totalInterest))}
                 </span>
               </div>
               <div>
-                <span className="text-purple-200 text-[11px] block">Total Repayment</span>
+                <span className="text-purple-200 text-[11px] block">{t.totalRepayment}</span>
                 <span className="font-bold tabular-nums">
                   {formatCurrency(rupeesToPaise(totalLoanPayment))}
                 </span>
@@ -500,28 +500,26 @@ export const EverydayCalculatorsView: React.FC<{ user: UserProfile }> = ({ user 
       {/* 5. PERCENTAGE CALCULATOR */}
       {activeTab === 'percent' && (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs max-w-md mx-auto space-y-4">
-          <h2 className="font-bold text-base text-slate-900">Simple Percentage Calculator</h2>
+          <h2 className="font-bold text-base text-slate-900">{t.percentCalcTitle}</h2>
 
           <div className="flex items-center gap-2 text-sm font-bold text-slate-700">
-            <span>What is</span>
             <input
               type="number"
               value={percentRate}
               onChange={e => setPercentRate(e.target.value)}
               className="w-20 px-2 py-1.5 rounded-xl border border-slate-200 text-center"
             />
-            <span>% of</span>
+            <span>% ×</span>
             <input
               type="number"
               value={percentBase}
               onChange={e => setPercentBase(e.target.value)}
               className="w-28 px-2 py-1.5 rounded-xl border border-slate-200 text-center"
             />
-            <span>?</span>
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 text-center">
-            <span className="text-xs text-slate-500 block">Result</span>
+            <span className="text-xs text-slate-500 block">{t.resultLabel}</span>
             <span className="text-2xl sm:text-3xl font-black text-purple-700 tabular-nums">
               {Number(percentResult.toFixed(2))}
             </span>

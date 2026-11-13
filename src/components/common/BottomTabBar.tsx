@@ -65,17 +65,17 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   const isShop = mode === 'shop';
 
   const shopTabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-    { id: 'home', label: 'Home', icon: LayoutDashboard },
+    { id: 'home', label: t.navHome, icon: LayoutDashboard },
     { id: 'customers', label: t.navKhata, icon: Users2 },
     { id: 'suppliers', label: t.navSuppliers, icon: Truck },
-    { id: 'billing', label: 'Billing/POS', icon: Receipt },
+    { id: 'billing', label: t.navBilling, icon: Receipt },
   ];
 
   const personalTabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-    { id: 'p_home', label: 'Overview', icon: Home },
-    { id: 'p_expenses', label: 'Expenses', icon: Wallet },
-    { id: 'p_reminders', label: 'Bills', icon: Calendar },
-    { id: 'p_lists', label: 'Lists', icon: ListTodo },
+    { id: 'p_home', label: t.navPersonalHome, icon: Home },
+    { id: 'p_expenses', label: t.navPersonalExpenses, icon: Wallet },
+    { id: 'p_reminders', label: t.navBillReminders, icon: Calendar },
+    { id: 'p_lists', label: t.navShoppingLists, icon: ListTodo },
   ];
 
   const mainTabs = isShop ? shopTabs : personalTabs;
@@ -162,26 +162,27 @@ export const DesktopSidebar: React.FC<{
   }
 
   const shopNavItems: NavItem[] = [
-    { id: 'home', label: 'Shop Dashboard', icon: LayoutDashboard },
+    { id: 'home', label: t.navHome, icon: LayoutDashboard },
     { id: 'customers', label: t.navKhata, icon: Users2 },
     { id: 'suppliers', label: t.navSuppliers, icon: Truck },
-    { id: 'billing', label: 'Billing / POS', icon: Receipt },
+    { id: 'billing', label: t.navBilling, icon: Receipt },
     { id: 'inventory', label: t.navInventory, icon: Boxes, badge: !isPremium ? 'PRO' : undefined },
-    { id: 'cashbook', label: 'Daily Cashbook', icon: Banknote },
-    { id: 'expenses', label: 'Shop Expenses & P&L', icon: Wallet },
+    { id: 'cashbook', label: t.navCashbook, icon: Banknote },
+    { id: 'expenses', label: t.navExpenses, icon: Wallet },
     { id: 'reports', label: t.navReports, icon: FileBarChart2 },
-    { id: 'passbook', label: 'Passbook & Backup', icon: BookOpen },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'passbook', label: t.navPassbook, icon: BookOpen },
+    { id: 'settings', label: t.navSettings, icon: Settings },
   ];
 
   const personalNavItems: NavItem[] = [
-    { id: 'p_home', label: 'Personal Home', icon: Home },
-    { id: 'p_expenses', label: 'Family Expenses', icon: Wallet },
-    { id: 'p_reminders', label: 'Bill Reminders', icon: Calendar },
-    { id: 'p_lists', label: 'Shopping Lists', icon: ListTodo },
-    { id: 'p_savings', label: 'Savings Goals', icon: Target },
-    { id: 'p_calculators', label: 'Calculators (GST/EMI)', icon: Calculator },
-    { id: 'p_borrowed', label: 'Borrowed & Lent', icon: Users },
+    { id: 'p_home', label: t.navPersonalHome, icon: Home },
+    { id: 'p_expenses', label: t.navPersonalExpenses, icon: Wallet },
+    { id: 'p_reminders', label: t.navBillReminders, icon: Calendar },
+    { id: 'p_lists', label: t.navShoppingLists, icon: ListTodo },
+    { id: 'p_savings', label: t.navSavingsGoals, icon: Target },
+    { id: 'p_calculators', label: t.navCalculators, icon: Calculator },
+    { id: 'p_borrowed', label: t.navBorrowedLent, icon: Users },
+    { id: 'settings', label: t.navSettings, icon: Settings },
   ];
 
   const navItems: NavItem[] = isShop ? shopNavItems : personalNavItems;
@@ -189,9 +190,9 @@ export const DesktopSidebar: React.FC<{
   return (
     <aside className="hidden md:flex flex-col w-64 bg-white border-r border-slate-200/80 p-4 gap-1 shrink-0 min-h-[calc(100vh-4rem)]">
       <div className="px-3 py-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
-        <span>{isShop ? 'Shop Business' : 'Personal Finance'}</span>
+        <span>{isShop ? t.shopBusinessHeader : t.personalFinanceHeader}</span>
         <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-bold">
-          {isShop ? 'Shop' : 'Personal'}
+          {isShop ? t.shopModeTitle : t.personalModeTitle}
         </span>
       </div>
 
@@ -243,7 +244,7 @@ export const DesktopSidebar: React.FC<{
               onClick={onOpenPlans}
               className="mt-3 w-full py-1.5 text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 rounded-lg hover:from-purple-700 hover:to-indigo-700 shadow-xs transition-all"
             >
-              Upgrade to Premium (₹29/mo)
+              {t.upgradePremiumLabel}
             </button>
           )}
         </div>

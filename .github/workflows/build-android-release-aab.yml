@@ -1,0 +1,114 @@
+name: Build Android Signed Release AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version_name:
+        description: 'Release Version Name (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+      release_version_code:
+        description: 'Release Version Code (integer, e.g. 1)'
+        required: true
+        default: '1'
+      owner_approval_confirmed:
+        description: 'Confirmed owner authorization for release AAB build (type YES)'
+        required: true
+        default: 'NO'
+
+permissions:
+  contents: read
+
+jobs:
+  build-release-aab:
+    name: Build Signed Android App Bundle (AAB)
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Safety Check - Owner Approval Verification
+      - name: Verify Owner Release Approval
+        run: |
+          if [ "${{ github.event.inputs.owner_approval_confirmed }}" != "YES" ]; then
+            echo "ERROR: Release AAB build requires explicit owner approval confirmation ('YES'). Aborting."
+            exit 1
+          fi
+          echo "Owner approval verified for Release AAB generation."
+
+      # Step 2: Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Step 3: Set up Node.js 22
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      # Step 4: Set up Java JDK 21
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 21
+
+      # Step 5: Set up Android SDK (target SDK 36)
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      # Step 6: Install npm dependencies
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      # Step 7: Build React production web assets
+      - name: Build Web Application
+        run: npm run build
+
+      # Step 8: Sync Capacitor Android
+      - name: Capacitor Android Sync
+        run: npx cap sync android
+
+      # Step 9: Configure Release Signing Keystore (from encrypted secrets)
+      - name: Decode Release Keystore
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          echo "Release keystore decoded successfully."
+
+      # Step 10: Build Android Release AAB
+      - name: Build Release Bundle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon --stacktrace
+
+      # Step 11: Verify AAB and Compute SHA-256 Checksum
+      - name: Verify AAB and Compute Checksum
+        run: |
+          AAB_FILE=$(find android/app/build/outputs/bundle -name "*.aab" | head -n 1)
+          if [ -z "$AAB_FILE" ] || [ ! -f "$AAB_FILE" ]; then
+            echo "ERROR: Release AAB was not found in expected directory"
+            find android/app/build -name "*release*" || true
+            exit 1
+          fi
+          echo "FOUND RELEASE AAB: $AAB_FILE"
+          ls -lh "$AAB_FILE"
+          echo "=== SHA-256 CHECKSUM ==="
+          sha256sum "$AAB_FILE" | tee aab-checksum.txt
+          cat aab-checksum.txt
+
+      # Step 12: Upload Signed AAB Artifact
+      - name: Upload Release AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: khataeasy-release-aab
+          path: |
+            android/app/build/outputs/bundle/**/*.aab
+            aab-checksum.txt
+          if-no-files-found: error
+          retention-days: 30

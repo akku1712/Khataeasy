@@ -109,10 +109,10 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <Users className="w-6 h-6 text-indigo-600" />
-            Borrowed &amp; Lent Money Tracker
+            {t.borrowedLentTitle}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            Track money given to or borrowed from friends, family &amp; relatives
+            {t.borrowedLentSub}
           </p>
         </div>
 
@@ -121,7 +121,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
           className="py-2.5 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shadow-indigo-500/20 transition-colors shrink-0"
         >
           <Plus className="w-4 h-4" />
-          Add {activeTab === 'LENT' ? 'Lent Entry' : 'Borrowed Entry'}
+          {activeTab === 'LENT' ? t.addLentEntry : t.addBorrowedEntry}
         </button>
       </div>
 
@@ -136,7 +136,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-xs font-bold uppercase">
-            <span>Money I Lent (You'll Receive)</span>
+            <span>{t.moneyLent}</span>
             <ArrowDownLeft className="w-4 h-4" />
           </div>
           <div className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums mt-1">
@@ -147,7 +147,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
               activeTab === 'LENT' ? 'text-indigo-100' : 'text-slate-400'
             }`}
           >
-            Pending to collect back from friends/relatives
+            {t.pendingToCollect}
           </span>
         </div>
 
@@ -160,7 +160,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-xs font-bold uppercase">
-            <span>Money I Borrowed (You Must Pay)</span>
+            <span>{t.moneyBorrowed}</span>
             <ArrowUpRight className="w-4 h-4" />
           </div>
           <div className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums mt-1">
@@ -171,7 +171,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
               activeTab === 'BORROWED' ? 'text-rose-100' : 'text-slate-400'
             }`}
           >
-            Pending to repay to friends/relatives
+            {t.pendingToRepay}
           </span>
         </div>
       </div>
@@ -186,7 +186,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Money I Lent ({records.filter(r => r.type === 'LENT').length})
+          {t.moneyLent} ({records.filter(r => r.type === 'LENT').length})
         </button>
         <button
           onClick={() => setActiveTab('BORROWED')}
@@ -196,7 +196,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Money I Borrowed ({records.filter(r => r.type === 'BORROWED').length})
+          {t.moneyBorrowed} ({records.filter(r => r.type === 'BORROWED').length})
         </button>
       </div>
 
@@ -206,10 +206,10 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
           <div className="py-12 text-center text-slate-400">
             <Users className="w-10 h-10 mx-auto mb-2 text-slate-300" />
             <p className="font-semibold text-slate-600">
-              No {activeTab === 'LENT' ? 'lent' : 'borrowed'} entries recorded
+              {t.noLentBorrowed}
             </p>
             <p className="text-xs text-slate-400 mt-0.5">
-              Keep friendly informal loans safe with clear timestamps and printable statements.
+              {t.borrowedLentSub}
             </p>
           </div>
         ) : (
@@ -228,22 +228,22 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                       )}
                       {isSettled ? (
                         <span className="text-[10px] font-bold uppercase px-2 py-0.2 rounded-full bg-emerald-100 text-emerald-700">
-                          Fully Settled
+                          {t.fullySettled}
                         </span>
                       ) : (
                         <span className="text-[10px] font-bold uppercase px-2 py-0.2 rounded-full bg-amber-100 text-amber-800">
-                          Pending
+                          {t.pendingStatus}
                         </span>
                       )}
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      Date: {rec.date}
-                      {rec.dueDate ? ` • Due: ${rec.dueDate}` : ''}
-                      {(rec.notes || rec.description) ? ` • Note: ${rec.notes || rec.description}` : ''}
+                      {t.date}: {rec.date}
+                      {rec.dueDate ? ` • ${t.dueLabel}: ${rec.dueDate}` : ''}
+                      {(rec.notes || rec.description) ? ` • ${rec.notes || rec.description}` : ''}
                     </div>
                     {rec.repaidPaise ? (
                       <div className="text-[11px] text-emerald-600 font-medium">
-                        Repaid: {formatCurrency(rec.repaidPaise)} / Total: {formatCurrency(rec.amountPaise)}
+                        {formatCurrency(rec.repaidPaise)} / {formatCurrency(rec.amountPaise)}
                       </div>
                     ) : null}
                   </div>
@@ -266,7 +266,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                             }}
                             className="text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-full mt-0.5"
                           >
-                            Record Repayment
+                            {t.recordRepayment}
                           </button>
                         </div>
                       )}
@@ -275,7 +275,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                     <button
                       onClick={() => setStatementRecord(rec)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
-                      title="Print PDF Statement"
+                      title={t.printSavePdf}
                     >
                       <Printer className="w-4 h-4" />
                     </button>
@@ -283,7 +283,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                     <button
                       onClick={() => onDeleteRecord(rec.id)}
                       className="p-1 rounded-lg text-slate-300 hover:text-rose-600"
-                      title="Delete entry"
+                      title={t.delete}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -304,7 +304,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="font-bold text-base text-slate-900">
-                {activeTab === 'LENT' ? 'Record Money I Lent' : 'Record Money I Borrowed'}
+                {activeTab === 'LENT' ? t.recordMoneyLent : t.recordMoneyBorrowed}
               </h3>
               <button
                 type="button"
@@ -316,7 +316,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Person Name</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t.personNameLabel}</label>
               <input
                 type="text"
                 required
@@ -330,7 +330,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Phone Number (Optional)
+                {t.phoneOptional}
               </label>
               <input
                 type="tel"
@@ -344,7 +344,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Amount (₹)
+                  {t.amount} (₹)
                 </label>
                 <input
                   type="number"
@@ -358,7 +358,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Date</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t.date}</label>
                 <input
                   type="date"
                   required
@@ -371,7 +371,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Expected Return Date (Optional)
+                {t.expectedReturnDate}
               </label>
               <input
                 type="date"
@@ -383,7 +383,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Notes (Optional)
+                {t.notesOptional}
               </label>
               <input
                 type="text"
@@ -400,13 +400,13 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                 onClick={() => setIsAddOpen(false)}
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="submit"
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700"
               >
-                Save
+                {t.save}
               </button>
             </div>
           </form>
@@ -421,7 +421,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
             className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-100 space-y-3"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Record Repayment</h3>
+              <h3 className="font-bold text-base text-slate-900">{t.recordRepayment}</h3>
               <button
                 type="button"
                 onClick={() => setRepaymentRecord(null)}
@@ -432,15 +432,14 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
             </div>
 
             <p className="text-xs text-slate-600">
-              Person: <strong>{repaymentRecord.personName}</strong>
+              <strong>{repaymentRecord.personName}</strong>
               <br />
-              Total: {formatCurrency(repaymentRecord.amountPaise)} | Already Repaid:{' '}
-              {formatCurrency(repaymentRecord.repaidPaise || 0)}
+              {formatCurrency(repaymentRecord.amountPaise)} · {formatCurrency(repaymentRecord.repaidPaise || 0)}
             </p>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Repayment Amount (₹)
+                {t.repaymentAmount} (₹)
               </label>
               <input
                 type="number"
@@ -460,13 +459,13 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                 onClick={() => setRepaymentRecord(null)}
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="submit"
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
               >
-                Confirm Repayment
+                {t.confirmRepayment}
               </button>
             </div>
           </form>
@@ -478,7 +477,7 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Loan Acknowledgement Statement</h3>
+              <h3 className="font-bold text-base text-slate-900">{t.loanStatement}</h3>
               <button
                 onClick={() => setStatementRecord(null)}
                 className="p-1 rounded-full text-slate-400 hover:text-slate-600"
@@ -489,42 +488,42 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
 
             <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3 text-xs text-slate-800">
               <div className="text-center pb-2 border-b border-dashed border-slate-300">
-                <h4 className="font-black text-sm text-slate-900">KhataEasy Loan Record</h4>
+                <h4 className="font-black text-sm text-slate-900">{t.appName}</h4>
                 <p className="text-[11px] text-slate-500">
-                  {statementRecord.type === 'LENT' ? 'Money Lent Receipt' : 'Money Borrowed Receipt'}
+                  {statementRecord.type === 'LENT' ? t.moneyLent : t.moneyBorrowed}
                 </p>
               </div>
 
               <div className="flex justify-between">
-                <span className="text-slate-500">Party Name:</span>
+                <span className="text-slate-500">{t.personNameLabel}:</span>
                 <span className="font-bold">{statementRecord.personName}</span>
               </div>
               {statementRecord.phoneNumber && (
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Contact:</span>
+                  <span className="text-slate-500">{t.customerPhone}:</span>
                   <span>{statementRecord.phoneNumber}</span>
                 </div>
               )}
               <div className="flex justify-between">
-                <span className="text-slate-500">Transaction Date:</span>
+                <span className="text-slate-500">{t.date}:</span>
                 <span>{statementRecord.date}</span>
               </div>
               {statementRecord.dueDate && (
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Promise Due Date:</span>
+                  <span className="text-slate-500">{t.dueDate}:</span>
                   <span>{statementRecord.dueDate}</span>
                 </div>
               )}
               <div className="flex justify-between">
-                <span className="text-slate-500">Original Amount:</span>
+                <span className="text-slate-500">{t.amount}:</span>
                 <span className="font-bold">{formatCurrency(statementRecord.amountPaise)}</span>
               </div>
               <div className="flex justify-between text-emerald-700">
-                <span>Repaid So Far:</span>
+                <span>{t.paidThisMonth}:</span>
                 <span>{formatCurrency(statementRecord.repaidPaise || 0)}</span>
               </div>
               <div className="flex justify-between font-black text-sm text-slate-900 pt-2 border-t border-dashed border-slate-300">
-                <span>Current Outstanding:</span>
+                <span>{t.pendingStatus}:</span>
                 <span className="text-purple-700">
                   {formatCurrency(Math.max(0, statementRecord.amountPaise - (statementRecord.repaidPaise || 0)))}
                 </span>
@@ -536,14 +535,14 @@ export const BorrowedLentView: React.FC<BorrowedLentViewProps> = ({
                 onClick={() => setStatementRecord(null)}
                 className="flex-1 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100"
               >
-                Close
+                {t.closeBtn}
               </button>
               <button
                 onClick={() => window.print()}
                 className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center justify-center gap-1.5"
               >
                 <Printer className="w-4 h-4" />
-                Print / Save PDF
+                {t.printSavePdf}
               </button>
             </div>
           </div>

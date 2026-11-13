@@ -139,10 +139,10 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <Calendar className="w-6 h-6 text-amber-500" />
-            Household Bill Reminders
+            {t.householdBillReminders}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            Never miss power, water, rent, school fee or loan EMI due dates
+            {t.billRemindersSub}
           </p>
         </div>
 
@@ -151,36 +151,36 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
           className="py-2.5 px-4 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shadow-amber-500/20 transition-colors shrink-0"
         >
           <Plus className="w-4 h-4" />
-          Add Bill Reminder
+          {t.addBillReminder}
         </button>
       </div>
 
       {/* Overview Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase">Pending Bills Amount</span>
+          <span className="text-[11px] font-bold text-slate-500 uppercase">{t.pendingBillsAmount}</span>
           <div className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-1">
             {formatCurrency(totalPendingPaise)}
           </div>
           <span className="text-[11px] text-slate-400">
-            {reminders.filter(r => !r.isPaid).length} unpaid bills
+            {reminders.filter(r => !r.isPaid).length} {t.unpaidBillsCount}
           </span>
         </div>
 
         <div className="p-4 rounded-3xl bg-amber-50 border border-amber-200/80 shadow-xs">
-          <span className="text-[11px] font-bold text-amber-800 uppercase">Overdue Bills</span>
+          <span className="text-[11px] font-bold text-amber-800 uppercase">{t.overdueBills}</span>
           <div className="text-xl sm:text-2xl font-black text-amber-900 tabular-nums mt-1">
             {overdueCount}
           </div>
-          <span className="text-[11px] text-amber-700">Past due date</span>
+          <span className="text-[11px] text-amber-700">{t.pastDueDate}</span>
         </div>
 
         <div className="p-4 rounded-3xl bg-emerald-50 border border-emerald-200/80 shadow-xs">
-          <span className="text-[11px] font-bold text-emerald-800 uppercase">Paid This Month</span>
+          <span className="text-[11px] font-bold text-emerald-800 uppercase">{t.paidThisMonth}</span>
           <div className="text-xl sm:text-2xl font-black text-emerald-900 tabular-nums mt-1">
             {reminders.filter(r => r.isPaid).length}
           </div>
-          <span className="text-[11px] text-emerald-700">Marked as settled</span>
+          <span className="text-[11px] text-emerald-700">{t.markedSettled}</span>
         </div>
       </div>
 
@@ -192,7 +192,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
             activeFilter === 'PENDING' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          Pending
+          {t.pendingStatus}
         </button>
         <button
           onClick={() => setActiveFilter('OVERDUE')}
@@ -200,7 +200,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
             activeFilter === 'OVERDUE' ? 'bg-white text-amber-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          Overdue ({overdueCount})
+          {t.overdueStatus} ({overdueCount})
         </button>
         <button
           onClick={() => setActiveFilter('PAID')}
@@ -208,7 +208,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
             activeFilter === 'PAID' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          Paid
+          {t.paidStatus}
         </button>
         <button
           onClick={() => setActiveFilter('ALL')}
@@ -216,7 +216,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
             activeFilter === 'ALL' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          All
+          {t.all}
         </button>
       </div>
 
@@ -225,9 +225,9 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
         {filteredReminders.length === 0 ? (
           <div className="py-12 text-center text-slate-400">
             <Calendar className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-            <p className="font-semibold text-slate-600">No bill reminders in this filter</p>
+            <p className="font-semibold text-slate-600">{t.noBillsFilter}</p>
             <p className="text-xs text-slate-400 mt-0.5">
-              Add your electricity, phone recharge or EMI reminder to get notified.
+              {t.billRemindersSub}
             </p>
           </div>
         ) : (
@@ -247,17 +247,17 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
                         </span>
                         {isOverdue && (
                           <span className="text-[10px] font-black uppercase px-2 py-0.2 rounded-full bg-rose-100 text-rose-700">
-                            Overdue
+                            {t.overdueStatus}
                           </span>
                         )}
                         {bill.isPaid && (
                           <span className="text-[10px] font-black uppercase px-2 py-0.2 rounded-full bg-emerald-100 text-emerald-700">
-                            Paid
+                            {t.paidStatus}
                           </span>
                         )}
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        Due: {bill.dueDate} • {bill.category}
+                        {t.dueLabel}: {bill.dueDate} • {bill.category}
                         {bill.notes && ` • ${bill.notes}`}
                       </div>
                     </div>
@@ -276,14 +276,14 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
                             : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
                         }`}
                       >
-                        {bill.isPaid ? 'Mark Unpaid' : 'Mark as Paid'}
+                        {bill.isPaid ? t.markUnpaid : t.markAsPaid}
                       </button>
                     </div>
 
                     <button
                       onClick={() => onDeleteReminder(bill.id)}
                       className="p-1 rounded-lg text-slate-300 hover:text-rose-600 transition-colors"
-                      title="Delete reminder"
+                      title={t.delete}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -303,7 +303,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
             className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-100 space-y-3"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Add Bill Reminder</h3>
+              <h3 className="font-bold text-base text-slate-900">{t.addBillReminder}</h3>
               <button
                 type="button"
                 onClick={() => setIsAddOpen(false)}
@@ -315,21 +315,21 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Bill Title / Service Name
+                {t.billTitleLabel}
               </label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                placeholder="e.g. TSSPDCL Current Bill, Airtel WiFi, HDFC Loan"
+                placeholder="e.g. Electricity Bill, WiFi, Loan EMI"
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
                 autoFocus
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t.categoryLabel}</label>
               <select
                 value={category}
                 onChange={e => setCategory(e.target.value as BillReminderCategory)}
@@ -346,7 +346,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Due Date
+                  {t.dueDate}
                 </label>
                 <input
                   type="date"
@@ -358,7 +358,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Amount (₹)
+                  {t.amount}
                 </label>
                 <input
                   type="number"
@@ -375,7 +375,7 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Notes (Optional)
+                {t.notesOptional}
               </label>
               <input
                 type="text"
@@ -392,13 +392,13 @@ export const BillRemindersView: React.FC<BillRemindersViewProps> = ({
                 onClick={() => setIsAddOpen(false)}
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="submit"
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-amber-500 hover:bg-amber-600"
               >
-                Save Reminder
+                {t.saveReminder}
               </button>
             </div>
           </form>

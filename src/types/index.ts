@@ -13,26 +13,45 @@ export interface LanguageOption {
 }
 
 export type AppMode = 'shop' | 'personal';
+export type UsageScope = 'shop' | 'personal' | 'both';
 
-export type UserRole = 'owner' | 'admin' | 'staff' | 'customer' | 'supplier' | 'superadmin' | 'support_admin' | 'finance_admin';
+export type UserRole =
+  | 'owner'
+  | 'admin'
+  | 'staff'
+  | 'customer'
+  | 'supplier'
+  | 'superadmin'
+  | 'support_admin'
+  | 'finance_admin'
+  | 'operations_admin';
 
-export type PlanType = 'free' | 'premium_monthly' | 'premium_yearly' | 'cloud_plus';
+export type PlanType = 'free' | 'premium_monthly' | 'premium_yearly';
 
 export interface UserProfile {
   id: string;
   name: string;
   phoneNumber: string;
   email?: string;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
+  isGuest?: boolean;
+  isDemoMode?: boolean;
+  authProvider?: 'phone' | 'email' | 'google' | 'guest';
   language: LanguageCode;
   preferredMode: AppMode;
+  usageScope?: UsageScope;
   hasCompletedOnboarding: boolean;
   activeShopId?: string;
+  activeSessionId?: string;
   isShopOwner: boolean;
   role: UserRole;
   plan: PlanType;
   planExpiryDate?: string;
-  hasCloudPlus: boolean;
+  hasCloudPlus: boolean; // Kept only as legacy boolean derived from paid plans (no separate Cloud Plus plan)
+  acceptedTermsAt?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Shop {
@@ -40,19 +59,25 @@ export interface Shop {
   name: string;
   ownerId: string;
   category: string;
+  additionalCategories?: string[];
   phoneNumber: string;
   address: string;
+  state?: string;
+  city?: string;
+  pinCode?: string;
   upiId?: string;
   gstNumber?: string;
   isGstEnabled?: boolean;
   currency: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 // --- Customer Khata ---
 export interface Customer {
   id: string;
   shopId: string;
+  ownerId?: string;
   name: string;
   phoneNumber: string;
   address?: string;
@@ -70,6 +95,7 @@ export interface CustomerTransaction {
   id: string;
   customerId: string;
   shopId: string;
+  ownerId?: string;
   type: TransactionType;
   amountPaise: number; // stored strictly in integer paise
   date: string; // ISO string
@@ -87,6 +113,7 @@ export type SupplierTxType = 'PURCHASE' | 'PAYMENT';
 export interface Supplier {
   id: string;
   shopId: string;
+  ownerId?: string;
   name: string;
   phoneNumber: string;
   address?: string;
@@ -101,6 +128,7 @@ export interface SupplierTransaction {
   id: string;
   supplierId: string;
   shopId: string;
+  ownerId?: string;
   type: SupplierTxType;
   amountPaise: number; // stored in integer paise
   date: string;
@@ -113,37 +141,86 @@ export interface SupplierTransaction {
   createdAt: string;
 }
 
-// --- Inventory ---
-export type ProductUnit = 'kg' | 'g' | 'litre' | 'ml' | 'packet' | 'pcs' | 'box' | 'dozen' | 'metre' | 'other';
+// --- Master & My Catalogue & Inventory ---
+export type ProductUnit =
+  | 'kg'
+  | 'g'
+  | 'litre'
+  | 'ml'
+  | 'packet'
+  | 'pcs'
+  | 'box'
+  | 'dozen'
+  | 'metre'
+  | 'set'
+  | 'tin'
+  | 'bottle'
+  | 'pair'
+  | 'service'
+  | 'job'
+  | 'visit'
+  | 'other';
+export type CatalogueItemType = 'PRODUCT' | 'SERVICE';
 
 export interface Product {
   id: string;
   shopId: string;
+  ownerId?: string;
   name: string;
+  hindiName?: string;
   sku: string;
   barcode?: string;
   category?: string;
+  itemType?: CatalogueItemType; // 'PRODUCT' or 'SERVICE' (services do not track inventory)
   unit: ProductUnit;
   purchasePricePaise: number;
   sellingPricePaise: number;
   availableQuantity: number;
+  isStockTracked?: boolean; // false for untracked or service items
   lowStockThreshold: number;
+  masterItemId?: string;
+  brand?: string;
   expiryDate?: string;
+  isActive?: boolean;
   updatedAt: string;
 }
 
-export type StockMovementType = 'IN' | 'OUT' | 'ADJUSTMENT' | 'DAMAGE';
+export type StockMovementType = 'IN' | 'OUT' | 'ADJUSTMENT' | 'DAMAGE' | 'SET';
 
 export interface StockMovement {
   id: string;
   productId: string;
   productName: string;
   shopId: string;
+  ownerId?: string;
   type: StockMovementType;
   quantityChange: number;
   quantityAfter: number;
   reason?: string;
   referenceId?: string;
+  createdAt: string;
+}
+
+export interface CatalogueCategoryInfo {
+  id: string;
+  name: string;
+  hindiName: string;
+  description: string;
+  iconName: string;
+  estimatedCount: number;
+  packageSizeKb: number;
+  isDownloaded?: boolean;
+  downloadedAt?: string;
+}
+
+export interface CatalogueSuggestion {
+  id: string;
+  shopId: string;
+  ownerId?: string;
+  name: string;
+  category: string;
+  itemType: CatalogueItemType;
+  unit: string;
   createdAt: string;
 }
 
@@ -166,6 +243,7 @@ export interface Bill {
   id: string;
   billNumber: string;
   shopId: string;
+  ownerId?: string;
   customerId?: string;
   customerName?: string;
   date: string;
@@ -196,6 +274,7 @@ export type CashbookCategory =
 export interface CashbookEntry {
   id: string;
   shopId: string;
+  ownerId?: string;
   date: string; // YYYY-MM-DD
   type: 'CASH_IN' | 'CASH_OUT';
   category: CashbookCategory;
@@ -207,6 +286,8 @@ export interface CashbookEntry {
 
 export interface DailyCashSummary {
   date: string;
+  shopId?: string;
+  ownerId?: string;
   openingCashPaise: number;
   cashReceivedPaise: number;
   cashPaidPaise: number;
@@ -230,6 +311,7 @@ export type ShopExpenseCategory =
 export interface ShopExpense {
   id: string;
   shopId: string;
+  ownerId?: string;
   date: string;
   category: ShopExpenseCategory;
   amountPaise: number;
@@ -378,7 +460,17 @@ export interface AuditLog {
   action: string;
   actorId: string;
   actorName: string;
-  targetType: 'customer' | 'supplier' | 'billing' | 'inventory' | 'personal' | 'plan' | 'backup' | 'user' | 'shopExpense';
+  targetType:
+    | 'customer'
+    | 'supplier'
+    | 'billing'
+    | 'inventory'
+    | 'personal'
+    | 'plan'
+    | 'backup'
+    | 'user'
+    | 'shopExpense'
+    | 'admin';
   targetId?: string;
   details: string;
   timestamp: string;

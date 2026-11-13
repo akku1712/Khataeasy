@@ -227,9 +227,12 @@ export const BillingView: React.FC<BillingViewProps> = ({
     setPreviewBill(bill);
   };
 
-  const filteredProducts = products.filter(p =>
-    p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-    p.sku.toLowerCase().includes(productSearch.toLowerCase())
+  const filteredProducts = products.filter(
+    p =>
+      p.isActive !== false &&
+      (p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
+        p.sku.toLowerCase().includes(productSearch.toLowerCase()) ||
+        (p.category && p.category.toLowerCase().includes(productSearch.toLowerCase())))
   );
 
   return (
@@ -706,28 +709,43 @@ export const BillingView: React.FC<BillingViewProps> = ({
                   No matching products in inventory.
                 </div>
               ) : (
-                filteredProducts.map(prod => (
-                  <button
-                    key={prod.id}
-                    onClick={() => handleAddProduct(prod)}
-                    className="w-full p-3 rounded-2xl border border-slate-100 hover:border-purple-200 bg-slate-50/70 hover:bg-purple-50/50 flex items-center justify-between transition-colors text-left"
-                  >
-                    <div>
-                      <div className="font-bold text-xs sm:text-sm text-slate-900">{prod.name}</div>
-                      <div className="text-[11px] text-slate-500">
-                        Stock: {prod.availableQuantity} {prod.unit}
+                filteredProducts.map(prod => {
+                  const isService = prod.itemType === 'SERVICE';
+                  const isTracked = !isService && prod.isStockTracked !== false;
+                  return (
+                    <button
+                      key={prod.id}
+                      onClick={() => handleAddProduct(prod)}
+                      className="w-full p-3 rounded-2xl border border-slate-100 hover:border-purple-200 bg-slate-50/70 hover:bg-purple-50/50 flex items-center justify-between transition-colors text-left"
+                    >
+                      <div>
+                        <div className="font-bold text-xs sm:text-sm text-slate-900 flex items-center gap-1.5">
+                          <span>{prod.name}</span>
+                          {isService && (
+                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded-sm bg-indigo-100 text-indigo-700">
+                              {t.serviceLabel}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {isService
+                            ? `${t.serviceLabel} · ${prod.unit}`
+                            : isTracked
+                            ? `Stock: ${prod.availableQuantity} ${prod.unit}`
+                            : `${t.untrackedLabel} · ${prod.unit}`}
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-black text-xs sm:text-sm text-purple-700">
-                        {formatCurrency(prod.sellingPricePaise)}
+                      <div className="text-right">
+                        <div className="font-black text-xs sm:text-sm text-purple-700">
+                          {formatCurrency(prod.sellingPricePaise)}
+                        </div>
+                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-sm">
+                          + Add
+                        </span>
                       </div>
-                      <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-sm">
-                        + Add
-                      </span>
-                    </div>
-                  </button>
-                ))
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>

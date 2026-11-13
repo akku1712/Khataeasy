@@ -33,7 +33,8 @@ import {
   BillReminder,
   ShoppingList,
   SavingsGoal,
-  BorrowedLentRecord
+  BorrowedLentRecord,
+  CatalogueItemType
 } from './types';
 import { getTranslation } from './i18n/translations';
 
@@ -63,12 +64,14 @@ import { ShopExpensesView } from './components/expenses/ShopExpensesView';
 import { InventoryView } from './components/inventory/InventoryView';
 import { AddProductModal } from './components/inventory/AddProductModal';
 import { StockInOutModal } from './components/inventory/StockInOutModal';
+import { ManualStockModal } from './components/inventory/ManualStockModal';
+import { CatalogueDownloadModal } from './components/catalogue/CatalogueDownloadModal';
+import { MyCatalogueView } from './components/catalogue/MyCatalogueView';
 import { ReportsView } from './components/reports/ReportsView';
 import { ReminderModal } from './components/reminders/ReminderModal';
 import { PassbookBackupView } from './components/passbook/PassbookBackupView';
 import { PassbookPrintModal } from './components/passbook/PassbookPrintModal';
 import { SubscriptionModal } from './components/subscription/SubscriptionModal';
-import { AdminConsoleView } from './components/admin/AdminConsoleView';
 
 // Personal Mode Views
 import { PersonalDashboard } from './components/personal/PersonalDashboard';
@@ -78,7 +81,13 @@ import { ShoppingListsView } from './components/personal/ShoppingListsView';
 import { SavingsGoalsView } from './components/personal/SavingsGoalsView';
 import { EverydayCalculatorsView } from './components/personal/EverydayCalculatorsView';
 import { BorrowedLentView } from './components/personal/BorrowedLentView';
-import { VoiceEntryModal } from './components/personal/VoiceEntryModal';
+import { UniversalVoiceModal } from './components/voice/UniversalVoiceModal';
+import { AuthModal } from './components/auth/AuthModal';
+import { authService } from './services/auth/authService';
+import { db, testFirestoreConnection } from './services/firebase/config';
+import { syncEngine } from './services/sync/syncEngine';
+import { fetchCloudCataloguePackage } from './services/catalogue/catalogueSync';
+import { doc, getDocFromServer, setDoc } from 'firebase/firestore';
 
 export default function App() {
   const storage = StorageService.getInstance();
@@ -121,8 +130,12 @@ export default function App() {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isPlansModalOpen, setIsPlansModalOpen] = useState(false);
-  const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(false);
   const [isVoiceEntryOpen, setIsVoiceEntryOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [authModalPurpose, setAuthModalPurpose] = useState('Sign In to KhataEasy');
+  const [sessionValid, setSessionValid] = useState<boolean>(() => authService.checkSessionValidity().isValid);
+  const [activeAnnouncement, setActiveAnnouncement] = useState<string | null>(null);
 
   // Customer Modals & Unified Transaction Flow
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -141,14 +154,25 @@ export default function App() {
   const [supplierTxModalType, setSupplierTxModalType] = useState<SupplierTxType>('PURCHASE');
   const [isSupplierTxModalOpen, setIsSupplierTxModalOpen] = useState(false);
 
-  // Inventory Modals
+  // Inventory & Catalogue Modals
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [stockInOutProduct, setStockInOutProduct] = useState<Product | null>(null);
   const [stockInOutType, setStockInOutType] = useState<'IN' | 'OUT'>('IN');
+  const [manualStockProduct, setManualStockProduct] = useState<Product | null>(null);
+  const [downloadedCategories, setDownloadedCategories] = useState<string[]>(storage.getDownloadedCategories());
+  const [isCatalogueDownloadOpen, setIsCatalogueDownloadOpen] = useState(false);
+  const [isMyCatalogueOpen, setIsMyCatalogueOpen] = useState(false);
+
+  const runSync = async (targetUser?: UserProfile) => {
+    const activeUser = targetUser || storage.getUser();
+    const result = await syncEngine.processQueue(activeUser);
+    setPendingSyncCount(result.pendingCount);
+  };
 
   // Refresh helper
   const reloadData = () => {
-    setUser(storage.getUser());
+    const freshUser = storage.getUser();
+    setUser(freshUser);
     setShop(storage.getActiveShop());
     setShops(storage.getShops());
     setCustomers(storage.getCustomers());
@@ -157,6 +181,7 @@ export default function App() {
     setSupplierTxs(storage.getSupplierTransactions());
     setProducts(storage.getProducts());
     setStockMovements(storage.getStockMovements());
+    setDownloadedCategories(storage.getDownloadedCategories());
     setBills(storage.getBills());
     setCashbookEntries(storage.getCashbookEntries());
     setCashSummaries(storage.getDailyCashSummaries());
@@ -169,16 +194,63 @@ export default function App() {
     setPlans(storage.getPlans());
     setAuditLogs(storage.getAuditLogs());
     setPendingSyncCount(storage.getSyncQueue().length);
+    if (!freshUser.isGuest && freshUser.plan !== 'free' && navigator.onLine) {
+      runSync(freshUser).catch(() => {});
+    }
   };
+
+  // Firebase Boot Connectivity Check + Auth State Observer + Live Announcements/Pricing
+  useEffect(() => {
+    testFirestoreConnection().catch(() => {});
+
+    if (navigator.onLine) {
+      getDocFromServer(doc(db, 'platform_announcements', 'active'))
+        .then(snap => {
+          if (snap.exists()) {
+            const data = snap.data() as any;
+            if (data?.isActive && typeof data?.message === 'string' && data.message.trim()) {
+              setActiveAnnouncement(data.message.trim());
+            }
+          }
+        })
+        .catch(() => {});
+    }
+
+    const unsubscribeAuth = authService.observeAuthState((syncedProfile, isSessValid) => {
+      setSessionValid(isSessValid);
+      if (syncedProfile) {
+        if (navigator.onLine) {
+          getDocFromServer(doc(db, 'admin_config', 'pricing'))
+            .then(snap => {
+              if (snap.exists()) {
+                const pData = snap.data() as any;
+                if (typeof pData?.monthlyRupees === 'number') {
+                  storage.updatePlanPrice('premium_monthly', pData.monthlyRupees);
+                }
+                if (typeof pData?.yearlyRupees === 'number') {
+                  storage.updatePlanPrice('premium_yearly', pData.yearlyRupees);
+                }
+                setPlans(storage.getPlans());
+              }
+            })
+            .catch(() => {});
+        }
+        reloadData();
+      } else {
+        setUser(storage.getUser());
+      }
+    });
+
+    return () => {
+      unsubscribeAuth();
+    };
+  }, []);
 
   // Online / Offline Listeners
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      setTimeout(() => {
-        storage.clearSyncQueue();
-        setPendingSyncCount(0);
-      }, 1000);
+      runSync().catch(() => {});
     };
 
     const handleOffline = () => {
@@ -261,6 +333,18 @@ export default function App() {
         setIsAddProductOpen(false);
         return;
       }
+      if (manualStockProduct) {
+        setManualStockProduct(null);
+        return;
+      }
+      if (isCatalogueDownloadOpen) {
+        setIsCatalogueDownloadOpen(false);
+        return;
+      }
+      if (isMyCatalogueOpen) {
+        setIsMyCatalogueOpen(false);
+        return;
+      }
       // 2. If in non-home tab, return to home
       if (currentTab !== 'home' && currentTab !== 'p_home') {
         setCurrentTab(user.preferredMode === 'personal' ? 'p_home' : 'home');
@@ -288,6 +372,9 @@ export default function App() {
     passbookCustomer,
     isSupplierTxModalOpen,
     isAddProductOpen,
+    manualStockProduct,
+    isCatalogueDownloadOpen,
+    isMyCatalogueOpen,
     currentTab,
     user.preferredMode
   ]);
@@ -304,12 +391,25 @@ export default function App() {
   };
 
   // Onboarding completion
-  const handleCompleteOnboarding = (language: LanguageCode, mode: AppMode) => {
+  const handleCompleteOnboarding = (language: LanguageCode, mode: AppMode, selectedCategoryIds?: string[]) => {
     const updated = storage.updateUser({
       language,
       preferredMode: mode,
       hasCompletedOnboarding: true,
     });
+    if (mode === 'shop' && selectedCategoryIds && selectedCategoryIds.length > 0) {
+      selectedCategoryIds.forEach(catId => {
+        storage.downloadCategory(catId);
+        const catItems = storage.getMasterItems(catId).slice(0, 12);
+        catItems.forEach(item => {
+          try {
+            storage.adoptMasterItem(item.id);
+          } catch {
+            // skip duplicate if already adopted
+          }
+        });
+      });
+    }
     setUser(updated);
     setCurrentTab(mode === 'personal' ? 'p_home' : 'home');
     reloadData();
@@ -321,11 +421,12 @@ export default function App() {
     setUser(updated);
   };
 
-  // Plan update
+  // Plan update (Paid tiers require verified server entitlement; client only permits switching to Free)
   const handleSelectPlan = (plan: PlanType) => {
+    if (plan !== 'free') return;
     const updated = storage.updateUser({
-      plan,
-      hasCloudPlus: plan === 'cloud_plus' || plan === 'premium_monthly' || plan === 'premium_yearly',
+      plan: 'free',
+      hasCloudPlus: false,
     });
     setUser(updated);
     setIsPlansModalOpen(false);
@@ -504,9 +605,14 @@ export default function App() {
     reloadData();
   };
 
-  // Inventory handlers
+  // Inventory & Catalogue handlers
   const handleAddProductSubmit = (prod: Omit<Product, 'id' | 'updatedAt' | 'shopId'>) => {
     storage.addProduct(prod);
+    reloadData();
+  };
+
+  const handleUpdateProduct = (productId: string, updates: Partial<Product>) => {
+    storage.updateProduct(productId, updates);
     reloadData();
   };
 
@@ -520,6 +626,51 @@ export default function App() {
     reloadData();
   };
 
+  const handleManualStockSubmit = (
+    productId: string,
+    action: 'ADD' | 'REDUCE' | 'SET',
+    quantity: number,
+    reason?: string
+  ) => {
+    storage.adjustProductStock(productId, action, quantity, reason);
+    reloadData();
+  };
+
+  const handleDownloadCategories = (categoryIds: string[], alsoAddAllToMyCatalogue: boolean) => {
+    categoryIds.forEach(catId => {
+      if (isOnline) {
+        fetchCloudCataloguePackage(catId).catch(() => null);
+      }
+      storage.downloadCategory(catId);
+      if (alsoAddAllToMyCatalogue) {
+        const catItems = storage.getMasterItems(catId);
+        catItems.forEach(item => {
+          try {
+            storage.adoptMasterItem(item.id);
+          } catch {
+            // skip if already exists
+          }
+        });
+      }
+    });
+    reloadData();
+  };
+
+  const handleAdoptMasterItem = (masterItemId: string) => {
+    storage.adoptMasterItem(masterItemId);
+    reloadData();
+  };
+
+  const handleSuggestMasterItem = (
+    name: string,
+    category: string,
+    itemType: CatalogueItemType,
+    unit: string
+  ) => {
+    storage.suggestMasterItem(name, category, itemType, unit);
+    reloadData();
+  };
+
   // Shop Switch & Settings
   const handleSelectShop = (shopId: string) => {
     localStorage.setItem('khata_active_shop_id', JSON.stringify(shopId));
@@ -528,27 +679,62 @@ export default function App() {
   };
 
   const handleCreateShop = (name: string, category: string, phone: string, address: string) => {
-    storage.createShop(name, category, phone, address);
+    const created = storage.createShop(name, category, phone, address);
+    const fbUser = authService.getCurrentFirebaseUser();
+    if (fbUser && navigator.onLine) {
+      setDoc(doc(db, 'shops', created.id), { ...created, ownerId: fbUser.uid }, { merge: true }).catch(() => {});
+    }
     reloadData();
   };
 
-  const handleUpdatePlanPrice = (planId: string, price: number) => {
-    storage.updatePlanPrice(planId, price);
+  const handleOpenAuth = (mode: 'login' | 'register' | 'reset' = 'login', purpose?: string) => {
+    setAuthModalMode(mode);
+    setAuthModalPurpose(
+      purpose ||
+        (mode === 'register'
+          ? 'Create Your KhataEasy Account'
+          : 'Sign In to KhataEasy')
+    );
+    setIsAuthModalOpen(true);
+  };
+
+  const handleLogout = async () => {
+    await authService.signOutAndPreserveLocal();
+    setSessionValid(true);
     reloadData();
   };
 
-  const handleResetSampleData = () => {
-    storage.resetToSampleData();
+  const handleLoadGuestDemo = () => {
+    storage.loadGuestDemoData();
+    reloadData();
+  };
+
+  const handleClearGuestDemo = () => {
+    storage.clearGuestDemoData();
     reloadData();
   };
 
   // --- 1. Onboarding Gate ---
   if (!user.hasCompletedOnboarding) {
     return (
-      <OnboardingFlow
-        initialLanguage={user.language}
-        onComplete={handleCompleteOnboarding}
-      />
+      <>
+        <OnboardingFlow
+          initialLanguage={user.language}
+          onComplete={handleCompleteOnboarding}
+          onOpenAuth={() => handleOpenAuth('login', 'Sign In to Existing Account')}
+        />
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          initialMode={authModalMode}
+          defaultLanguage={user.language}
+          title={authModalPurpose}
+          onClose={() => setIsAuthModalOpen(false)}
+          onSuccess={() => {
+            setSessionValid(true);
+            reloadData();
+          }}
+        />
+      </>
     );
   }
 
@@ -564,10 +750,11 @@ export default function App() {
         pendingSyncCount={pendingSyncCount}
         onOpenLanguage={() => setIsLanguageModalOpen(true)}
         onOpenProfile={() => setIsProfileModalOpen(true)}
-        onOpenAdmin={() => setIsAdminConsoleOpen(true)}
         onOpenPlans={() => setIsPlansModalOpen(true)}
         onOpenShopSwitch={() => setIsProfileModalOpen(true)}
         onToggleMode={handleToggleMode}
+        onOpenVoiceEntry={() => setIsVoiceEntryOpen(true)}
+        onOpenAuth={() => handleOpenAuth('login')}
       />
 
       {/* Main Body Split: Sidebar on Desktop, Content Area */}
@@ -582,6 +769,45 @@ export default function App() {
         />
 
         <main className="flex-1 p-3.5 sm:p-6 pb-24 md:pb-12 max-w-5xl mx-auto w-full">
+          {/* Active Admin Announcement Banner (only if published in Firestore) */}
+          {activeAnnouncement && (
+            <div className="mb-4 p-3 rounded-2xl bg-purple-50 border border-purple-200 text-purple-950 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold">{activeAnnouncement}</span>
+              <button
+                type="button"
+                onClick={() => setActiveAnnouncement(null)}
+                className="text-purple-700 font-bold hover:underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Single Active Device Warning Banner if superseded */}
+          {!sessionValid && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs shadow-xs">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                <span>
+                  <strong>Single Active Device Notice:</strong> Another phone logged in. Your local transactions remain safe and preserved on this device.
+                </span>
+              </div>
+              <button
+                onClick={async () => {
+                  if (authService.getCurrentFirebaseUser()) {
+                    await authService.reclaimActiveDeviceSession();
+                    setSessionValid(true);
+                  } else {
+                    handleOpenAuth('login', 'Re-verify this phone as your active device');
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-200 hover:bg-amber-300 font-bold text-amber-950 transition-colors shrink-0"
+              >
+                Re-verify Device
+              </button>
+            </div>
+          )}
+
           {/* ================= SHOP MODE TABS ================= */}
 
           {/* Tab: Shop Home Dashboard */}
@@ -610,6 +836,7 @@ export default function App() {
               onSelectCustomer={cust => setSelectedCustomer(cust)}
               onViewAllCustomers={() => setCurrentTab('customers')}
               onSendReminder={cust => setReminderCustomer(cust)}
+              onOpenVoiceEntry={() => setIsVoiceEntryOpen(true)}
             />
           )}
 
@@ -674,7 +901,7 @@ export default function App() {
             />
           )}
 
-          {/* Tab: Inventory */}
+          {/* Tab: Inventory & My Catalogue */}
           {currentTab === 'inventory' && (
             <InventoryView
               user={user}
@@ -686,6 +913,10 @@ export default function App() {
                 setStockInOutProduct(prod);
                 setStockInOutType(type);
               }}
+              onManualAdjustStock={prod => setManualStockProduct(prod)}
+              onUpdateProduct={handleUpdateProduct}
+              onOpenMasterCatalogue={() => setIsMyCatalogueOpen(true)}
+              onOpenDownloadCatalogue={() => setIsCatalogueDownloadOpen(true)}
               onOpenPlans={() => setIsPlansModalOpen(true)}
             />
           )}
@@ -803,58 +1034,73 @@ export default function App() {
           )}
 
           {/* Settings Tab */}
-          {currentTab === 'settings' && (
-            <div className="space-y-4 max-w-xl mx-auto">
-              <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs">
-                <h2 className="text-lg font-bold text-slate-900 mb-1">Settings &amp; Preferences</h2>
-                <p className="text-xs text-slate-500 mb-4">
-                  Manage active profile, shop details, app language, mode and cloud backup.
-                </p>
+          {currentTab === 'settings' && (() => {
+            const t = getTranslation(user.language);
+            return (
+              <div className="space-y-4 max-w-xl mx-auto">
+                <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs">
+                  <h2 className="text-lg font-bold text-slate-900 mb-1">{t.settingsTitle}</h2>
+                  <p className="text-xs text-slate-500 mb-4">
+                    {t.settingsSubtitle}
+                  </p>
 
-                <div className="space-y-2.5">
-                  <button
-                    onClick={() => handleToggleMode(isShopMode ? 'personal' : 'shop')}
-                    className="w-full p-3.5 rounded-2xl bg-purple-50 hover:bg-purple-100 border border-purple-200 flex items-center justify-between text-xs font-bold text-purple-900 transition-colors"
-                  >
-                    <span>Switch Mode (Currently: {isShopMode ? 'Shop Mode' : 'Personal Mode'})</span>
-                    <span className="text-purple-700 font-extrabold">Switch &rarr;</span>
-                  </button>
+                  <div className="space-y-2.5">
+                    <button
+                      onClick={() => handleToggleMode(isShopMode ? 'personal' : 'shop')}
+                      className="w-full p-3.5 rounded-2xl bg-purple-50 hover:bg-purple-100 border border-purple-200 flex items-center justify-between text-xs font-bold text-purple-900 transition-colors"
+                    >
+                      <span>{t.switchMode} ({isShopMode ? t.shopModeTitle : t.personalModeTitle})</span>
+                      <span className="text-purple-700 font-extrabold">{t.switchMode} &rarr;</span>
+                    </button>
 
-                  <button
-                    onClick={() => setIsProfileModalOpen(true)}
-                    className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
-                  >
-                    <span>Edit Profile &amp; Manage Shops</span>
-                    <span className="text-purple-700">Open &rarr;</span>
-                  </button>
+                    <button
+                      onClick={() => setIsProfileModalOpen(true)}
+                      className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
+                    >
+                      <span>{t.profile}</span>
+                      <span className="text-purple-700">{t.openLabel} &rarr;</span>
+                    </button>
 
-                  <button
-                    onClick={() => setIsLanguageModalOpen(true)}
-                    className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
-                  >
-                    <span>Change Language ({user.language.toUpperCase()})</span>
-                    <span className="text-purple-700">Change &rarr;</span>
-                  </button>
+                    <button
+                      onClick={() => setIsLanguageModalOpen(true)}
+                      className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
+                    >
+                      <span>{t.languageSettings} ({user.language.toUpperCase()})</span>
+                      <span className="text-purple-700">{t.changeLabel} &rarr;</span>
+                    </button>
 
-                  <button
-                    onClick={() => setIsPlansModalOpen(true)}
-                    className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
-                  >
-                    <span>Subscription Plan ({user.plan.replace('_', ' ')})</span>
-                    <span className="text-purple-700">Manage &rarr;</span>
-                  </button>
+                    {isShopMode && (
+                      <>
+                        <button
+                          onClick={() => setIsMyCatalogueOpen(true)}
+                          className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
+                        >
+                          <span>{t.masterCatalogue}</span>
+                          <span className="text-purple-700">{t.openLabel} &rarr;</span>
+                        </button>
 
-                  <button
-                    onClick={() => setIsAdminConsoleOpen(true)}
-                    className="w-full p-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 flex items-center justify-between text-xs font-bold text-rose-900 transition-colors"
-                  >
-                    <span>Platform Admin Console</span>
-                    <span className="text-rose-700">Access &rarr;</span>
-                  </button>
+                        <button
+                          onClick={() => setIsCatalogueDownloadOpen(true)}
+                          className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
+                        >
+                          <span>{t.downloadCategories} ({downloadedCategories.length}/13)</span>
+                          <span className="text-purple-700">{t.manageLabel} &rarr;</span>
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      onClick={() => setIsPlansModalOpen(true)}
+                      className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800 transition-colors"
+                    >
+                      <span>{t.subscriptionPlan} ({user.plan.replace('_', ' ')})</span>
+                      <span className="text-purple-700">{t.manageLabel} &rarr;</span>
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </main>
       </div>
 
@@ -891,8 +1137,10 @@ export default function App() {
         onSelectShop={handleSelectShop}
         onCreateShop={handleCreateShop}
         onOpenPlans={() => setIsPlansModalOpen(true)}
-        onOpenAdmin={() => setIsAdminConsoleOpen(true)}
-        onResetData={handleResetSampleData}
+        onOpenAuth={mode => handleOpenAuth(mode || 'login')}
+        onLogout={handleLogout}
+        onLoadGuestDemo={handleLoadGuestDemo}
+        onClearGuestDemo={handleClearGuestDemo}
       />
 
       {/* More Menu Mobile Drawer */}
@@ -906,7 +1154,6 @@ export default function App() {
         onToggleMode={handleToggleMode}
         onOpenLanguage={() => setIsLanguageModalOpen(true)}
         onOpenPlans={() => setIsPlansModalOpen(true)}
-        onOpenAdmin={() => setIsAdminConsoleOpen(true)}
         onOpenProfile={() => setIsProfileModalOpen(true)}
         onOpenVoiceEntry={() => setIsVoiceEntryOpen(true)}
       />
@@ -1033,31 +1280,89 @@ export default function App() {
         onSubmit={handleStockInOutSubmit}
       />
 
-      {/* Multilingual Voice Assistant Modal */}
-      <VoiceEntryModal
+      {/* Inventory: Manual + / - / = Stock Adjustment Modal */}
+      <ManualStockModal
+        product={manualStockProduct}
+        isOpen={!!manualStockProduct}
+        language={user.language}
+        onClose={() => setManualStockProduct(null)}
+        onSubmit={handleManualStockSubmit}
+      />
+
+      {/* Catalogue: Offline Category Pack Downloader */}
+      <CatalogueDownloadModal
+        isOpen={isCatalogueDownloadOpen}
+        language={user.language}
+        downloadedCategoryIds={downloadedCategories}
+        onDownloadCategories={handleDownloadCategories}
+        onClose={() => setIsCatalogueDownloadOpen(false)}
+      />
+
+      {/* Catalogue: Master Product & Service Browser */}
+      <MyCatalogueView
+        isOpen={isMyCatalogueOpen}
+        user={user}
+        myProducts={products}
+        downloadedCategories={downloadedCategories}
+        onAdoptItem={handleAdoptMasterItem}
+        onOpenDownloadModal={() => {
+          setIsMyCatalogueOpen(false);
+          setIsCatalogueDownloadOpen(true);
+        }}
+        onSuggestItem={handleSuggestMasterItem}
+        onClose={() => setIsMyCatalogueOpen(false)}
+      />
+
+      {/* Multilingual Voice Khata Modal (Shop & Personal) */}
+      <UniversalVoiceModal
         isOpen={isVoiceEntryOpen}
         user={user}
+        customers={customers}
+        suppliers={suppliers}
+        products={products}
+        mode={isShopMode ? 'shop' : 'personal'}
         onClose={() => setIsVoiceEntryOpen(false)}
-        onConfirmDraft={draft => {
-          if (isShopMode) {
-            handleAddShopExpense({
-              shopId: shop.id,
-              date: draft.date,
-              category: draft.category as any,
-              amountPaise: draft.amountPaise,
-              description: draft.description,
-              paymentMethod: 'UPI',
-            });
-          } else {
-            handleAddPersonalTx({
-              userId: user.id,
-              date: draft.date,
-              type: draft.type,
-              category: draft.category,
-              amountPaise: draft.amountPaise,
-              description: draft.description,
-            });
+        onAdjustStock={params => {
+          handleManualStockSubmit(params.productId, params.action, params.quantity, params.reason);
+        }}
+        onSaveCustomerTransaction={params => {
+          let targetCust = customers.find(c => c.id === params.customerId);
+          if (!targetCust) {
+            targetCust = storage.addCustomer(params.customerName, '', '', 0);
           }
+          storage.addCustomerTransaction(
+            targetCust.id,
+            params.type,
+            params.amountPaise,
+            params.date,
+            params.description,
+            params.paymentMode
+          );
+          reloadData();
+        }}
+        onSavePersonalTransaction={params => {
+          storage.addPersonalTransaction({
+            date: params.date,
+            type: params.type,
+            category: params.category as any,
+            amountPaise: params.amountPaise,
+            description: params.description,
+          });
+          reloadData();
+        }}
+      />
+
+      {/* Auth & Device Verification Modal */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        initialMode={authModalMode}
+        defaultLanguage={user.language}
+        title={authModalPurpose}
+        onClose={() => setIsAuthModalOpen(false)}
+        onSuccess={updated => {
+          setUser(updated);
+          setSessionValid(true);
+          reloadData();
         }}
       />
 
@@ -1069,18 +1374,6 @@ export default function App() {
         onClose={() => setIsPlansModalOpen(false)}
         onSelectPlan={handleSelectPlan}
       />
-
-      {/* Admin Console View */}
-      {isAdminConsoleOpen && (
-        <AdminConsoleView
-          user={user}
-          shops={shops}
-          plans={plans}
-          auditLogs={auditLogs}
-          onClose={() => setIsAdminConsoleOpen(false)}
-          onUpdatePlanPrice={handleUpdatePlanPrice}
-        />
-      )}
     </div>
   );
 }

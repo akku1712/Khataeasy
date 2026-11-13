@@ -1,8 +1,13 @@
 node_modules/
 build/
 dist/
+dist-cf-app/
+dist-cf-admin/
 coverage/
 .DS_Store
 *.log
 .env*
 !.env.example
+*.keystore
+*.jks
+*serviceAccount*.json

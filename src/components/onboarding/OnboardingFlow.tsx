@@ -4,24 +4,28 @@
  */
 
 import React, { useState } from 'react';
-import { Check, ArrowRight, Store, User, Sparkles, ShieldCheck } from 'lucide-react';
+import { Check, ArrowRight, Store, User, HardDriveDownload } from 'lucide-react';
 import { AppMode, LanguageCode } from '../../types';
 import { SUPPORTED_LANGUAGES, getTranslation } from '../../i18n/translations';
+import { MASTER_CATEGORIES, MASTER_CATALOGUE_ITEMS } from '../../data/masterCatalogue';
 
 interface OnboardingFlowProps {
   currentLanguage?: LanguageCode;
   initialLanguage?: LanguageCode;
-  onComplete: (language: LanguageCode, mode: AppMode) => void;
+  onComplete: (language: LanguageCode, mode: AppMode, selectedCategoryIds?: string[]) => void;
+  onOpenAuth?: () => void;
 }
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   currentLanguage,
   initialLanguage,
   onComplete,
+  onOpenAuth,
 }) => {
-  const [step, setStep] = useState<'language' | 'mode'>('language');
+  const [step, setStep] = useState<'language' | 'mode' | 'catalogue'>('language');
   const [selectedLang, setSelectedLang] = useState<LanguageCode>(currentLanguage || initialLanguage || 'en');
   const [selectedMode, setSelectedMode] = useState<AppMode>('shop');
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(['kirana']);
 
   const t = getTranslation(selectedLang);
 
@@ -29,9 +33,22 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setStep('mode');
   };
 
-  const handleFinishOnboarding = () => {
-    onComplete(selectedLang, selectedMode);
+  const handleContinueMode = () => {
+    if (selectedMode === 'shop') {
+      setStep('catalogue');
+    } else {
+      onComplete(selectedLang, 'personal');
+    }
   };
+
+  const toggleCategory = (catId: string) => {
+    setSelectedCategoryIds(prev =>
+      prev.includes(catId) ? prev.filter(id => id !== catId) : [...prev, catId]
+    );
+  };
+
+  const stepNumber = step === 'language' ? 1 : step === 'mode' ? 2 : 3;
+  const totalSteps = selectedMode === 'shop' ? 3 : 2;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-md animate-in fade-in duration-200">
@@ -44,12 +61,17 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             </div>
             <div>
               <span className="font-extrabold text-slate-900 text-sm">KhataEasy</span>
-              <div className="text-[10px] text-slate-400">Step {step === 'language' ? '1 of 2' : '2 of 2'}</div>
+              <div className="text-[10px] text-slate-400">
+                Step {stepNumber} of {totalSteps}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className={`w-8 h-1.5 rounded-full ${step === 'language' ? 'bg-purple-600' : 'bg-emerald-500'}`} />
-            <div className={`w-8 h-1.5 rounded-full ${step === 'mode' ? 'bg-purple-600' : 'bg-slate-200'}`} />
+            <div className={`w-7 h-1.5 rounded-full ${step === 'language' ? 'bg-purple-600' : 'bg-emerald-500'}`} />
+            <div className={`w-7 h-1.5 rounded-full ${step === 'mode' ? 'bg-purple-600' : step === 'catalogue' ? 'bg-emerald-500' : 'bg-slate-200'}`} />
+            {selectedMode === 'shop' && (
+              <div className={`w-7 h-1.5 rounded-full ${step === 'catalogue' ? 'bg-purple-600' : 'bg-slate-200'}`} />
+            )}
           </div>
         </div>
 
@@ -95,8 +117,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">Can be changed anytime in Settings</span>
+            <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-3">
+                <span className="text-[11px] text-slate-400">{t.languageSettings}</span>
+                {onOpenAuth && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="text-xs font-bold text-purple-700 hover:text-purple-900 underline"
+                  >
+                    Sign In / Register
+                  </button>
+                )}
+              </div>
               <button
                 onClick={handleContinueLanguage}
                 className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm shadow-md shadow-purple-600/20 transition-all active:scale-[0.98]"
@@ -149,7 +182,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     </p>
                   </div>
                   <div className="mt-3 text-[11px] font-bold text-purple-700">
-                    Khata · POS Billing · Inventory · Cashbook
+                    {t.navKhata} · {t.navBilling} · {t.navInventory}
                   </div>
                 </button>
 
@@ -182,7 +215,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     </p>
                   </div>
                   <div className="mt-3 text-[11px] font-bold text-emerald-700">
-                    Family Budget · Bill Dues · Lists · Calculators
+                    {t.budget} · {t.navBillReminders} · {t.navShoppingLists}
                   </div>
                 </button>
               </div>
@@ -198,10 +231,76 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               </button>
 
               <button
-                onClick={handleFinishOnboarding}
+                onClick={handleContinueMode}
                 className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm shadow-md shadow-purple-600/20 transition-all active:scale-[0.98]"
               >
-                <span>Get Started with KhataEasy</span>
+                <span>{t.continueBtn}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* SCREEN 3: Optional Shop Category Offline Catalogue Pack */}
+        {step === 'catalogue' && (
+          <div className="flex-1 flex flex-col justify-between overflow-hidden pt-4 space-y-3">
+            <div className="shrink-0">
+              <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+                <HardDriveDownload className="w-5 h-5 text-purple-600" />
+                {t.downloadCategories}
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Pick your business type to download ready-made items &amp; services offline (optional).
+              </p>
+            </div>
+
+            <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-1">
+              {MASTER_CATEGORIES.map(cat => {
+                const isSel = selectedCategoryIds.includes(cat.id);
+                const count = MASTER_CATALOGUE_ITEMS.filter(i => i.categoryId === cat.id).length;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => toggleCategory(cat.id)}
+                    className={`p-3 rounded-2xl border text-left transition-all flex items-center justify-between gap-2 ${
+                      isSel
+                        ? 'border-purple-600 bg-purple-50/80 ring-1 ring-purple-600/20'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs text-slate-900 truncate">{cat.name}</div>
+                      <div className="text-[10px] text-slate-500">
+                        {count} items · {cat.packageSizeKb} KB
+                      </div>
+                    </div>
+                    <div
+                      className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                        isSel ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-300'
+                      }`}
+                    >
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onComplete(selectedLang, 'shop', [])}
+                className="px-3 py-2 text-xs font-bold text-slate-500 hover:text-slate-800"
+              >
+                Skip for now
+              </button>
+
+              <button
+                onClick={() => onComplete(selectedLang, 'shop', selectedCategoryIds)}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-purple-600/20 transition-all"
+              >
+                <span>Get Started ({selectedCategoryIds.length})</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

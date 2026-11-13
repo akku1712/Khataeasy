@@ -123,16 +123,26 @@ export const PassbookBackupView: React.FC<PassbookBackupViewProps> = ({
             <span>{t.cloudSyncStatus}</span>
           </div>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-            {pendingSyncCount === 0 ? 'All Synced' : `${pendingSyncCount} Pending`}
+            {user.isGuest
+              ? 'Guest · Local Only'
+              : user.plan === 'free'
+              ? 'Free · 100% Local-First'
+              : pendingSyncCount === 0
+              ? 'Cloud Synced'
+              : `${pendingSyncCount} Pending`}
           </span>
         </div>
 
         <div className="mt-3">
           <h2 className="text-xl sm:text-2xl font-black">
-            Offline-First Protection Active
+            {user.plan === 'free' || user.isGuest
+              ? 'Local-First Protection Active'
+              : 'Cloud Backup & Local Protection Active'}
           </h2>
           <p className="text-xs text-slate-300 mt-1 max-w-lg leading-relaxed">
-            Every transaction is instantly committed locally to durable device storage. As soon as you are connected, changes sync silently without blocking your work.
+            {user.plan === 'free' || user.isGuest
+              ? 'Your financial ledgers remain 100% private and local on this device. Save regular JSON or PDF backups before switching phones.'
+              : 'Every transaction commits instantly to local SQLite first and syncs incrementally to your UID-scoped Firestore backup when online.'}
           </p>
         </div>
 
@@ -142,13 +152,13 @@ export const PassbookBackupView: React.FC<PassbookBackupViewProps> = ({
             <span>Ownership: You can export your financial ledgers anytime.</span>
           </div>
 
-          {!user.hasCloudPlus && user.plan === 'free' && (
+          {user.plan === 'free' && (
             <button
               onClick={onOpenPlans}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600/80 hover:bg-purple-600 text-white font-bold text-xs transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{t.cloudPlusUpgrade}</span>
+              <span>Upgrade (₹49/mo · ₹399/yr)</span>
             </button>
           )}
         </div>

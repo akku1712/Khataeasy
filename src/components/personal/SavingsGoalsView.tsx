@@ -127,10 +127,10 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <Target className="w-6 h-6 text-purple-600" />
-            Savings Goals &amp; Piggy Bank
+            {t.savingsGoalsTitle}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            Set aside money for family emergency fund, gold, vehicle, education &amp; travel
+            {t.savingsGoalsSub}
           </p>
         </div>
 
@@ -139,7 +139,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
           className="py-2.5 px-4 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shadow-purple-500/20 transition-colors shrink-0"
         >
           <Plus className="w-4 h-4" />
-          Create New Goal
+          {t.createNewGoal}
         </button>
       </div>
 
@@ -148,12 +148,12 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-purple-200">
-              Total Saved Across All Goals
+              {t.totalSavedGoals}
             </span>
             <div className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums mt-0.5">
               {formatCurrency(totalSavedPaise)}
               <span className="text-sm font-normal text-purple-200 ml-2">
-                of {formatCurrency(totalTargetPaise)} target
+                {t.ofTarget} {formatCurrency(totalTargetPaise)}
               </span>
             </div>
           </div>
@@ -174,9 +174,9 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
       {goals.length === 0 ? (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center text-slate-400 shadow-xs">
           <Target className="w-12 h-12 mx-auto mb-2 text-slate-300" />
-          <p className="font-semibold text-slate-600">No savings goals created yet</p>
+          <p className="font-semibold text-slate-600">{t.noGoalsCreated}</p>
           <p className="text-xs text-slate-400 mt-0.5">
-            Create an emergency fund or target for your next purchase.
+            {t.savingsGoalsSub}
           </p>
         </div>
       ) : (
@@ -233,15 +233,15 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
                   </div>
 
                   <div className="flex justify-between text-[11px] text-slate-500 mt-1">
-                    <span>{percent}% achieved</span>
-                    <span>{formatCurrency(remainingPaise)} left to save</span>
+                    <span>{percent}% {t.achievedLabel}</span>
+                    <span>{formatCurrency(remainingPaise)} {t.leftToSave}</span>
                   </div>
                 </div>
 
                 {/* Quick Add / Withdraw */}
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                   <span className="text-[10px] text-slate-400">
-                    {goal.targetDate ? `Target: ${goal.targetDate}` : 'Open ended'}
+                    {goal.targetDate ? `${t.dueDate}: ${goal.targetDate}` : ''}
                   </span>
                   <div className="flex gap-1.5">
                     <button
@@ -251,7 +251,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
                       }}
                       className="px-2.5 py-1 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
                     >
-                      Withdraw
+                      {t.withdrawBtn}
                     </button>
                     <button
                       onClick={() => {
@@ -260,7 +260,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
                       }}
                       className="px-3 py-1 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl shadow-xs"
                     >
-                      + Add Money
+                      + {t.addMoneyBtn}
                     </button>
                   </div>
                 </div>
@@ -278,7 +278,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
             className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-100 space-y-3"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Create Savings Goal</h3>
+              <h3 className="font-bold text-base text-slate-900">{t.createSavingsGoal}</h3>
               <button
                 type="button"
                 onClick={() => setIsCreateOpen(false)}
@@ -289,7 +289,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Goal Name</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t.goalNameLabel}</label>
               <input
                 type="text"
                 required
@@ -302,7 +302,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t.categoryLabel}</label>
               <select
                 value={category}
                 onChange={e => setCategory(e.target.value as SavingsGoalCategory)}
@@ -319,7 +319,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Target Amount (₹)
+                  {t.targetAmountLabel} (₹)
                 </label>
                 <input
                   type="number"
@@ -333,7 +333,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Already Saved (₹)
+                  {t.alreadySavedLabel} (₹)
                 </label>
                 <input
                   type="number"
@@ -348,7 +348,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Target Date (Optional)
+                {t.targetDateOptional}
               </label>
               <input
                 type="date"
@@ -364,13 +364,13 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
                 onClick={() => setIsCreateOpen(false)}
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="submit"
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700"
               >
-                Create Goal
+                {t.createNewGoal}
               </button>
             </div>
           </form>
@@ -386,7 +386,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="font-bold text-base text-slate-900">
-                {isDeposit ? 'Add Money to Goal' : 'Withdraw from Goal'}
+                {isDeposit ? t.addMoneyToGoal : t.withdrawFromGoal}
               </h3>
               <button
                 type="button"
@@ -397,11 +397,11 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
               </button>
             </div>
 
-            <p className="text-xs text-slate-500 font-medium">Goal: {moneyModalGoal.title}</p>
+            <p className="text-xs text-slate-500 font-medium">{moneyModalGoal.title}</p>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Amount to {isDeposit ? 'Add' : 'Withdraw'} (₹)
+                {t.amount} (₹)
               </label>
               <input
                 type="number"
@@ -422,7 +422,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
                 onClick={() => setMoneyModalGoal(null)}
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="submit"
@@ -430,7 +430,7 @@ export const SavingsGoalsView: React.FC<SavingsGoalsViewProps> = ({
                   isDeposit ? 'bg-purple-600 hover:bg-purple-700' : 'bg-rose-600 hover:bg-rose-700'
                 }`}
               >
-                {isDeposit ? 'Deposit' : 'Withdraw'}
+                {isDeposit ? t.depositBtn : t.withdrawBtn}
               </button>
             </div>
           </form>

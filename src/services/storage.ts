@@ -25,7 +25,15 @@ import {
   PlanConfig,
   SyncOperation,
   AppMode,
+  CatalogueItemType,
+  CatalogueSuggestion,
 } from '../types';
+import {
+  MASTER_CATEGORIES,
+  MASTER_CATALOGUE_ITEMS,
+  MasterCatalogueCategory,
+  MasterCatalogueItem,
+} from '../data/masterCatalogue';
 
 const STORAGE_KEYS = {
   USER_PROFILE: 'khata_user_profile',
@@ -48,481 +56,103 @@ const STORAGE_KEYS = {
   AUDIT_LOGS: 'khata_audit_logs',
   SYNC_QUEUE: 'khata_sync_queue',
   PLANS: 'khata_plans_config',
+  DOWNLOADED_CATEGORIES: 'khata_downloaded_categories',
+  CATALOGUE_SUGGESTIONS: 'khata_catalogue_suggestions',
 };
 
-// Default seed user
-export const DEFAULT_USER: UserProfile = {
-  id: 'user_101',
-  name: 'Rajesh Sharma',
-  phoneNumber: '9876543210',
-  email: 'rajesh.sharma@example.com',
-  language: 'hi',
+// Clean fresh local user (no dummy profile pre-populated)
+export const CLEAN_GUEST_USER: UserProfile = {
+  id: 'guest_local',
+  name: '',
+  phoneNumber: '',
+  email: '',
+  isGuest: true,
+  isDemoMode: false,
+  authProvider: 'guest',
+  language: 'en',
   preferredMode: 'shop',
-  hasCompletedOnboarding: false, // will show language & mode selection on first launch
-  activeShopId: 'shop_001',
+  usageScope: 'shop',
+  hasCompletedOnboarding: false,
+  activeShopId: 'shop_default',
   isShopOwner: true,
   role: 'owner',
   plan: 'free',
   hasCloudPlus: false,
-  createdAt: '2026-01-10T10:00:00.000Z',
+  createdAt: new Date().toISOString(),
 };
 
-export const DEFAULT_SHOPS: Shop[] = [
-  {
-    id: 'shop_001',
-    name: 'Sharma Kirana & Provision Store',
-    ownerId: 'user_101',
-    category: 'Grocery & FMCG',
-    phoneNumber: '9876543210',
-    address: 'Shop No. 4, Main Market, Sector 14, Delhi',
-    upiId: 'sharmakirana@upi',
-    gstNumber: '07AAAAA0000A1Z5',
-    isGstEnabled: true,
-    currency: 'INR',
-    createdAt: '2026-01-10T10:00:00.000Z',
-  },
-];
+export const CLEAN_DEFAULT_SHOP: Shop = {
+  id: 'shop_default',
+  name: 'My Shop',
+  ownerId: 'guest_local',
+  category: 'Kirana / General Store',
+  phoneNumber: '',
+  address: '',
+  isGstEnabled: false,
+  currency: 'INR',
+  createdAt: new Date().toISOString(),
+};
 
-export const DEFAULT_CUSTOMERS: Customer[] = [
+// Backwards-compatible aliases (empty by default for production)
+export const DEFAULT_USER: UserProfile = CLEAN_GUEST_USER;
+export const DEFAULT_SHOPS: Shop[] = [CLEAN_DEFAULT_SHOP];
+export const DEFAULT_CUSTOMERS: Customer[] = [];
+export const DEFAULT_CUSTOMER_TRANSACTIONS: CustomerTransaction[] = [];
+export const DEFAULT_SUPPLIERS: Supplier[] = [];
+export const DEFAULT_SUPPLIER_TRANSACTIONS: SupplierTransaction[] = [];
+export const DEFAULT_PRODUCTS: Product[] = [];
+export const DEFAULT_BILLS: Bill[] = [];
+export const DEFAULT_CASHBOOK: CashbookEntry[] = [];
+export const DEFAULT_SHOP_EXPENSES: ShopExpense[] = [];
+export const DEFAULT_PERSONAL_TRANSACTIONS: PersonalTransaction[] = [];
+export const DEFAULT_BILL_REMINDERS: BillReminder[] = [];
+export const DEFAULT_SHOPPING_LISTS: ShoppingList[] = [];
+export const DEFAULT_SAVINGS_GOALS: SavingsGoal[] = [];
+export const DEFAULT_BORROWED_LENT: BorrowedLentRecord[] = [];
+export const DEFAULT_AUDIT_LOGS: AuditLog[] = [];
+
+// Explicit opt-in Guest Demo Dataset (strictly separated from real user records)
+const SAMPLE_DEMO_SHOP: Shop = {
+  id: 'demo_shop_001',
+  name: 'Sample Kirana Store (Demo)',
+  ownerId: 'guest_demo',
+  category: 'Kirana / General Store',
+  phoneNumber: '',
+  address: 'Sample Market Road',
+  isGstEnabled: false,
+  currency: 'INR',
+  createdAt: new Date().toISOString(),
+};
+
+const SAMPLE_DEMO_CUSTOMERS: Customer[] = [
   {
-    id: 'cust_01',
-    shopId: 'shop_001',
-    name: 'Sunita Devi',
-    phoneNumber: '9823145678',
-    address: 'H.No. 42, Gali No. 3',
+    id: 'demo_cust_01',
+    shopId: 'demo_shop_001',
+    name: 'Sample Customer 1',
+    phoneNumber: '9000000001',
+    address: 'Ward 2',
     openingBalancePaise: 0,
-    currentBalancePaise: 345000, // ₹3,450.00 (Udhaar - you'll get)
-    dueDate: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), // Overdue by 2 days
+    currentBalancePaise: 125000,
+    dueDate: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
     isOverdue: true,
-    createdAt: '2026-02-01T08:00:00.000Z',
-    updatedAt: '2026-03-01T14:30:00.000Z',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   },
   {
-    id: 'cust_02',
-    shopId: 'shop_001',
-    name: 'Amit Patel',
-    phoneNumber: '9871122334',
-    address: 'Near Shiv Mandir',
+    id: 'demo_cust_02',
+    shopId: 'demo_shop_001',
+    name: 'Sample Customer 2',
+    phoneNumber: '9000000002',
+    address: 'Main Bazaar',
     openingBalancePaise: 0,
-    currentBalancePaise: 120000, // ₹1,200.00 (Udhaar)
-    dueDate: new Date().toISOString().slice(0, 10), // Due Today
+    currentBalancePaise: 45000,
+    dueDate: new Date().toISOString().slice(0, 10),
     isOverdue: false,
-    createdAt: '2026-02-15T09:00:00.000Z',
-    updatedAt: '2026-03-02T11:00:00.000Z',
-  },
-  {
-    id: 'cust_03',
-    shopId: 'shop_001',
-    name: 'Priya Nair',
-    phoneNumber: '9988776655',
-    address: 'Flat 302, Green Park',
-    openingBalancePaise: 0,
-    currentBalancePaise: 85000, // ₹850.00 (Udhaar)
-    dueDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
-    isOverdue: false,
-    createdAt: '2026-02-20T10:00:00.000Z',
-    updatedAt: '2026-03-03T16:00:00.000Z',
-  },
-  {
-    id: 'cust_04',
-    shopId: 'shop_001',
-    name: 'Vikram Singh',
-    phoneNumber: '9123456780',
-    address: 'Civil Lines',
-    openingBalancePaise: 0,
-    currentBalancePaise: -50000, // -₹500.00 (Advance - you'll give)
-    dueDate: undefined,
-    isOverdue: false,
-    createdAt: '2026-02-25T11:00:00.000Z',
-    updatedAt: '2026-03-04T12:00:00.000Z',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   },
 ];
-
-export const DEFAULT_CUSTOMER_TRANSACTIONS: CustomerTransaction[] = [
-  {
-    id: 'ctx_01',
-    customerId: 'cust_01',
-    shopId: 'shop_001',
-    type: 'UDHAAR',
-    amountPaise: 400000, // ₹4,000.00
-    date: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10),
-    description: 'Monthly ration groceries and mustard oil',
-    createdBy: 'user_101',
-    balanceAfterPaise: 400000,
-    syncStatus: 'synced',
-    createdAt: '2026-03-01T08:00:00.000Z',
-  },
-  {
-    id: 'ctx_02',
-    customerId: 'cust_01',
-    shopId: 'shop_001',
-    type: 'JAMA',
-    amountPaise: 55000, // ₹550.00
-    date: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10),
-    description: 'Cash received on counter',
-    paymentMode: 'CASH',
-    createdBy: 'user_101',
-    balanceAfterPaise: 345000,
-    syncStatus: 'synced',
-    createdAt: '2026-03-02T10:00:00.000Z',
-  },
-  {
-    id: 'ctx_03',
-    customerId: 'cust_02',
-    shopId: 'shop_001',
-    type: 'UDHAAR',
-    amountPaise: 120000, // ₹1,200.00
-    date: new Date(Date.now() - 1 * 86400000).toISOString().slice(0, 10),
-    description: 'Wheat flour 10kg and sugar packet',
-    createdBy: 'user_101',
-    balanceAfterPaise: 120000,
-    syncStatus: 'synced',
-    createdAt: '2026-03-03T11:00:00.000Z',
-  },
-];
-
-export const DEFAULT_SUPPLIERS: Supplier[] = [
-  {
-    id: 'sup_01',
-    shopId: 'shop_001',
-    name: 'Ganesh Wholesale Traders',
-    phoneNumber: '9412300001',
-    address: 'Grain Market Yard, Shop 12',
-    category: 'Grains & Pulses',
-    openingBalancePaise: 0,
-    currentBalancePaise: 1850000, // ₹18,500.00 (We owe supplier)
-    createdAt: '2026-01-15T10:00:00.000Z',
-    updatedAt: '2026-02-28T10:00:00.000Z',
-  },
-  {
-    id: 'sup_02',
-    shopId: 'shop_001',
-    name: 'Laxmi Edible Oils & Spices',
-    phoneNumber: '9412300002',
-    address: 'Industrial Area Phase 2',
-    category: 'Oils & Spices',
-    openingBalancePaise: 0,
-    currentBalancePaise: 920000, // ₹9,200.00
-    createdAt: '2026-01-20T10:00:00.000Z',
-    updatedAt: '2026-03-01T15:00:00.000Z',
-  },
-];
-
-export const DEFAULT_SUPPLIER_TRANSACTIONS: SupplierTransaction[] = [
-  {
-    id: 'stx_01',
-    supplierId: 'sup_01',
-    shopId: 'shop_001',
-    type: 'PURCHASE',
-    amountPaise: 2500000, // ₹25,000.00
-    date: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10),
-    billNumber: 'INV-2026-891',
-    description: '10 bags Basmati rice, 5 bags Arhar Dal',
-    createdBy: 'user_101',
-    balanceAfterPaise: 2500000,
-    syncStatus: 'synced',
-    createdAt: '2026-02-25T10:00:00.000Z',
-  },
-  {
-    id: 'stx_02',
-    supplierId: 'sup_01',
-    shopId: 'shop_001',
-    type: 'PAYMENT',
-    amountPaise: 650000, // ₹6,500.00
-    date: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
-    description: 'UPI payment via PhonePe',
-    paymentMode: 'UPI',
-    createdBy: 'user_101',
-    balanceAfterPaise: 1850000,
-    syncStatus: 'synced',
-    createdAt: '2026-02-28T14:00:00.000Z',
-  },
-];
-
-export const DEFAULT_PRODUCTS: Product[] = [
-  {
-    id: 'prod_01',
-    shopId: 'shop_001',
-    name: 'India Gate Basmati Rice 5kg',
-    sku: 'RICE-IG-5KG',
-    category: 'Grains',
-    unit: 'packet',
-    purchasePricePaise: 42000, // ₹420
-    sellingPricePaise: 49000, // ₹490
-    availableQuantity: 18,
-    lowStockThreshold: 5,
-    updatedAt: '2026-03-01T10:00:00.000Z',
-  },
-  {
-    id: 'prod_02',
-    shopId: 'shop_001',
-    name: 'Fortune Sunlite Sunflower Oil 1L',
-    sku: 'OIL-FORT-1L',
-    category: 'Edible Oils',
-    unit: 'litre',
-    purchasePricePaise: 11500, // ₹115
-    sellingPricePaise: 13500, // ₹135
-    availableQuantity: 4, // Low stock alert
-    lowStockThreshold: 10,
-    updatedAt: '2026-03-02T14:00:00.000Z',
-  },
-  {
-    id: 'prod_03',
-    shopId: 'shop_001',
-    name: 'Tata Salt Vacuum Evaporated 1kg',
-    sku: 'SALT-TATA-1K',
-    category: 'Spices & Salt',
-    unit: 'packet',
-    purchasePricePaise: 2200, // ₹22
-    sellingPricePaise: 2800, // ₹28
-    availableQuantity: 45,
-    lowStockThreshold: 15,
-    updatedAt: '2026-03-03T09:00:00.000Z',
-  },
-  {
-    id: 'prod_04',
-    shopId: 'shop_001',
-    name: 'Aashirvaad Shudh Chakki Atta 10kg',
-    sku: 'ATTA-AASH-10K',
-    category: 'Flour',
-    unit: 'packet',
-    purchasePricePaise: 38000, // ₹380
-    sellingPricePaise: 44000, // ₹440
-    availableQuantity: 2, // Low stock alert
-    lowStockThreshold: 8,
-    updatedAt: '2026-03-03T11:00:00.000Z',
-  },
-];
-
-export const DEFAULT_BILLS: Bill[] = [
-  {
-    id: 'bill_01',
-    billNumber: 'INV-2026-0001',
-    shopId: 'shop_001',
-    customerName: 'Sunita Devi',
-    date: new Date(Date.now() - 1 * 86400000).toISOString().slice(0, 10),
-    items: [
-      {
-        productId: 'prod_01',
-        productName: 'India Gate Basmati Rice 5kg',
-        unit: 'packet',
-        quantity: 2,
-        pricePaise: 49000,
-        gstRatePercent: 5,
-        taxPaise: 4900,
-        totalPaise: 102900,
-      },
-      {
-        productId: 'prod_03',
-        productName: 'Tata Salt Vacuum Evaporated 1kg',
-        unit: 'packet',
-        quantity: 3,
-        pricePaise: 2800,
-        gstRatePercent: 0,
-        taxPaise: 0,
-        totalPaise: 8400,
-      },
-    ],
-    subtotalPaise: 106400,
-    discountPaise: 5000,
-    taxPaise: 4900,
-    finalAmountPaise: 106300, // ₹1,063.00
-    paymentMethod: 'CASH',
-    isGstBill: true,
-    createdAt: '2026-03-03T14:00:00.000Z',
-  },
-];
-
-export const DEFAULT_CASHBOOK: CashbookEntry[] = [
-  {
-    id: 'cb_01',
-    shopId: 'shop_001',
-    date: new Date().toISOString().slice(0, 10),
-    type: 'CASH_IN',
-    category: 'CASH_SALE',
-    amountPaise: 106300, // ₹1,063.00 from bill_01
-    description: 'Cash sale (Bill #INV-2026-0001)',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'cb_02',
-    shopId: 'shop_001',
-    date: new Date().toISOString().slice(0, 10),
-    type: 'CASH_IN',
-    category: 'CUSTOMER_JAMA',
-    amountPaise: 55000, // ₹550.00
-    description: 'Customer Jama: Sunita Devi',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'cb_03',
-    shopId: 'shop_001',
-    date: new Date().toISOString().slice(0, 10),
-    type: 'CASH_OUT',
-    category: 'SHOP_EXPENSE',
-    amountPaise: 12000, // ₹120.00
-    description: 'Packaging bags purchase',
-    createdAt: new Date().toISOString(),
-  },
-];
-
-export const DEFAULT_SHOP_EXPENSES: ShopExpense[] = [
-  {
-    id: 'sexp_01',
-    shopId: 'shop_001',
-    date: new Date().toISOString().slice(0, 10),
-    category: 'Packaging',
-    amountPaise: 12000, // ₹120
-    description: 'Polythene and brown carry bags',
-    paymentMethod: 'CASH',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'sexp_02',
-    shopId: 'shop_001',
-    date: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10),
-    category: 'Electricity',
-    amountPaise: 185000, // ₹1,850
-    description: 'Monthly electricity bill for shop refrigerator',
-    paymentMethod: 'UPI',
-    createdAt: new Date(Date.now() - 3 * 86400000).toISOString(),
-  },
-];
-
-// --- Default Personal Mode Data ---
-export const DEFAULT_PERSONAL_TRANSACTIONS: PersonalTransaction[] = [
-  {
-    id: 'ptx_01',
-    userId: 'user_101',
-    type: 'EXPENSE',
-    category: 'Groceries',
-    amountPaise: 145000, // ₹1,450
-    date: new Date().toISOString().slice(0, 10),
-    paymentMethod: 'UPI',
-    description: 'Vegetables & dairy items from local sabzi mandi',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'ptx_02',
-    userId: 'user_101',
-    type: 'EXPENSE',
-    category: 'Fuel',
-    amountPaise: 50000, // ₹500
-    date: new Date(Date.now() - 1 * 86400000).toISOString().slice(0, 10),
-    paymentMethod: 'CASH',
-    description: 'Petrol for scooter',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'ptx_03',
-    userId: 'user_101',
-    type: 'INCOME',
-    category: 'Other',
-    amountPaise: 3500000, // ₹35,000
-    date: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10),
-    paymentMethod: 'BANK',
-    description: 'Monthly business profit withdrawal',
-    createdAt: new Date().toISOString(),
-  },
-];
-
-export const DEFAULT_BILL_REMINDERS: BillReminder[] = [
-  {
-    id: 'rem_01',
-    userId: 'user_101',
-    title: 'Home Electricity Bill (BSES)',
-    category: 'Electricity',
-    amountPaise: 240000, // ₹2,400
-    dueDate: new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10),
-    repeatFrequency: 'monthly',
-    isPaid: false,
-    notes: 'Consumer No. 100293847',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'rem_02',
-    userId: 'user_101',
-    title: 'Airtel Broadband Fiber',
-    category: 'Broadband',
-    amountPaise: 94300, // ₹943
-    dueDate: new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10),
-    repeatFrequency: 'monthly',
-    isPaid: false,
-    createdAt: new Date().toISOString(),
-  },
-];
-
-export const DEFAULT_SHOPPING_LISTS: ShoppingList[] = [
-  {
-    id: 'list_01',
-    userId: 'user_101',
-    title: 'Weekend Family Grocery List',
-    type: 'grocery',
-    items: [
-      { id: 'item_1', text: 'Toor Dal', quantity: '2 kg', isCompleted: false },
-      { id: 'item_2', text: 'Desi Ghee', quantity: '1 litre', isCompleted: true },
-      { id: 'item_3', text: 'Almonds & Cashews', quantity: '500g', isCompleted: false },
-      { id: 'item_4', text: 'Tea Leaves (Taj Mahal)', quantity: '500g', isCompleted: false },
-    ],
-    createdAt: new Date().toISOString(),
-  },
-];
-
-export const DEFAULT_SAVINGS_GOALS: SavingsGoal[] = [
-  {
-    id: 'goal_01',
-    userId: 'user_101',
-    title: 'Emergency Rainy Day Fund',
-    targetAmountPaise: 10000000,
-    targetPaise: 10000000, // ₹1,00,000
-    currentSavedPaise: 4200000, // ₹42,000 (42%)
-    category: 'Emergency fund',
-    notes: 'Target 6 months household buffer',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'goal_02',
-    userId: 'user_101',
-    title: 'Diwali Festival Shopping & Sweets',
-    targetAmountPaise: 2500000,
-    targetPaise: 2500000, // ₹25,000
-    currentSavedPaise: 1500000, // ₹15,000 (60%)
-    category: 'Festival shopping',
-    createdAt: new Date().toISOString(),
-  },
-];
-
-export const DEFAULT_BORROWED_LENT: BorrowedLentRecord[] = [
-  {
-    id: 'bl_01',
-    userId: 'user_101',
-    type: 'LENT', // Money I Lent
-    personName: 'Ramesh Verma (Cousin)',
-    phoneNumber: '9812345678',
-    amountPaise: 500000, // ₹5,000
-    repaidPaise: 200000, // ₹2,000 repaid, ₹3,000 pending
-    date: new Date(Date.now() - 15 * 86400000).toISOString().slice(0, 10),
-    dueDate: new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10),
-    description: 'Medical urgency loan',
-    isSettled: false,
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'bl_02',
-    userId: 'user_101',
-    type: 'BORROWED', // Money I Borrowed
-    personName: 'Suresh Kumar',
-    phoneNumber: '9899887766',
-    amountPaise: 200000, // ₹2,000
-    repaidPaise: 0,
-    date: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10),
-    dueDate: new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10),
-    description: 'Short cash assistance for home repair',
-    isSettled: false,
-    createdAt: new Date().toISOString(),
-  },
-];
-
+// Official Owner-Approved Subscription Tiers (₹49/mo and ₹399/yr only)
 export const DEFAULT_PLANS: PlanConfig[] = [
   {
     id: 'free',
@@ -542,7 +172,7 @@ export const DEFAULT_PLANS: PlanConfig[] = [
   {
     id: 'premium_monthly',
     title: 'Premium Monthly',
-    priceInRupees: 29,
+    priceInRupees: 49,
     billingPeriod: 'monthly',
     maxCustomers: 999999,
     hasInventory: true,
@@ -557,7 +187,7 @@ export const DEFAULT_PLANS: PlanConfig[] = [
   {
     id: 'premium_yearly',
     title: 'Premium Yearly (Best Value)',
-    priceInRupees: 199,
+    priceInRupees: 399,
     billingPeriod: 'yearly',
     maxCustomers: 999999,
     hasInventory: true,
@@ -568,43 +198,6 @@ export const DEFAULT_PLANS: PlanConfig[] = [
     hasVoiceEntry: true,
     hasAds: false,
     hasCloudPlus: true,
-  },
-  {
-    id: 'cloud_plus',
-    title: 'Cloud Plus Backup Addon',
-    priceInRupees: 99,
-    billingPeriod: 'yearly',
-    maxCustomers: 50,
-    hasInventory: false,
-    hasAdvancedReports: false,
-    hasAutomaticReminders: false,
-    hasMultiDevice: false,
-    hasGstBilling: false,
-    hasVoiceEntry: false,
-    hasAds: true,
-    hasCloudPlus: true,
-  },
-];
-
-export const DEFAULT_AUDIT_LOGS: AuditLog[] = [
-  {
-    id: 'log_01',
-    action: 'SHOP_INITIALIZED',
-    actorId: 'user_101',
-    actorName: 'Rajesh Sharma',
-    targetType: 'user',
-    details: 'Sharma Kirana Store initialized with offline-first persistence.',
-    timestamp: '2026-01-10T10:00:00.000Z',
-  },
-  {
-    id: 'log_02',
-    action: 'TRANSACTION_RECORDED',
-    actorId: 'user_101',
-    actorName: 'Rajesh Sharma',
-    targetType: 'customer',
-    targetId: 'cust_01',
-    details: 'Recorded Udhaar of ₹4,000.00 for Sunita Devi.',
-    timestamp: '2026-03-01T08:00:00.000Z',
   },
 ];
 
@@ -646,58 +239,60 @@ export class StorageService {
 
   public initDefaults() {
     if (!localStorage.getItem(STORAGE_KEYS.USER_PROFILE)) {
-      writeStorage(STORAGE_KEYS.USER_PROFILE, DEFAULT_USER);
+      writeStorage(STORAGE_KEYS.USER_PROFILE, CLEAN_GUEST_USER);
     }
     if (!localStorage.getItem(STORAGE_KEYS.SHOPS)) {
-      writeStorage(STORAGE_KEYS.SHOPS, DEFAULT_SHOPS);
+      writeStorage(STORAGE_KEYS.SHOPS, [CLEAN_DEFAULT_SHOP]);
     }
     if (!localStorage.getItem(STORAGE_KEYS.ACTIVE_SHOP_ID)) {
-      writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, 'shop_001');
+      writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, CLEAN_DEFAULT_SHOP.id);
     }
     if (!localStorage.getItem(STORAGE_KEYS.CUSTOMERS)) {
-      writeStorage(STORAGE_KEYS.CUSTOMERS, DEFAULT_CUSTOMERS);
+      writeStorage(STORAGE_KEYS.CUSTOMERS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.CUSTOMER_TRANSACTIONS)) {
-      writeStorage(STORAGE_KEYS.CUSTOMER_TRANSACTIONS, DEFAULT_CUSTOMER_TRANSACTIONS);
+      writeStorage(STORAGE_KEYS.CUSTOMER_TRANSACTIONS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.SUPPLIERS)) {
-      writeStorage(STORAGE_KEYS.SUPPLIERS, DEFAULT_SUPPLIERS);
+      writeStorage(STORAGE_KEYS.SUPPLIERS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.SUPPLIER_TRANSACTIONS)) {
-      writeStorage(STORAGE_KEYS.SUPPLIER_TRANSACTIONS, DEFAULT_SUPPLIER_TRANSACTIONS);
+      writeStorage(STORAGE_KEYS.SUPPLIER_TRANSACTIONS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.PRODUCTS)) {
-      writeStorage(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
+      writeStorage(STORAGE_KEYS.PRODUCTS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.BILLS)) {
-      writeStorage(STORAGE_KEYS.BILLS, DEFAULT_BILLS);
+      writeStorage(STORAGE_KEYS.BILLS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.CASHBOOK_ENTRIES)) {
-      writeStorage(STORAGE_KEYS.CASHBOOK_ENTRIES, DEFAULT_CASHBOOK);
+      writeStorage(STORAGE_KEYS.CASHBOOK_ENTRIES, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.SHOP_EXPENSES)) {
-      writeStorage(STORAGE_KEYS.SHOP_EXPENSES, DEFAULT_SHOP_EXPENSES);
+      writeStorage(STORAGE_KEYS.SHOP_EXPENSES, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.PERSONAL_TRANSACTIONS)) {
-      writeStorage(STORAGE_KEYS.PERSONAL_TRANSACTIONS, DEFAULT_PERSONAL_TRANSACTIONS);
+      writeStorage(STORAGE_KEYS.PERSONAL_TRANSACTIONS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.BILL_REMINDERS)) {
-      writeStorage(STORAGE_KEYS.BILL_REMINDERS, DEFAULT_BILL_REMINDERS);
+      writeStorage(STORAGE_KEYS.BILL_REMINDERS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.SHOPPING_LISTS)) {
-      writeStorage(STORAGE_KEYS.SHOPPING_LISTS, DEFAULT_SHOPPING_LISTS);
+      writeStorage(STORAGE_KEYS.SHOPPING_LISTS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.SAVINGS_GOALS)) {
-      writeStorage(STORAGE_KEYS.SAVINGS_GOALS, DEFAULT_SAVINGS_GOALS);
+      writeStorage(STORAGE_KEYS.SAVINGS_GOALS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.BORROWED_LENT)) {
-      writeStorage(STORAGE_KEYS.BORROWED_LENT, DEFAULT_BORROWED_LENT);
+      writeStorage(STORAGE_KEYS.BORROWED_LENT, []);
     }
-    if (!localStorage.getItem(STORAGE_KEYS.PLANS)) {
+    // Always enforce canonical Free / ₹49mo / ₹399yr plan config (strip deprecated cloud_plus if present)
+    const existingPlans = readStorage<PlanConfig[]>(STORAGE_KEYS.PLANS, []);
+    if (existingPlans.length === 0 || existingPlans.some(p => (p.id as string) === 'cloud_plus')) {
       writeStorage(STORAGE_KEYS.PLANS, DEFAULT_PLANS);
     }
     if (!localStorage.getItem(STORAGE_KEYS.AUDIT_LOGS)) {
-      writeStorage(STORAGE_KEYS.AUDIT_LOGS, DEFAULT_AUDIT_LOGS);
+      writeStorage(STORAGE_KEYS.AUDIT_LOGS, []);
     }
     if (!localStorage.getItem(STORAGE_KEYS.SYNC_QUEUE)) {
       writeStorage(STORAGE_KEYS.SYNC_QUEUE, []);
@@ -706,15 +301,95 @@ export class StorageService {
 
   // --- User Profile & Mode ---
   public getUser(): UserProfile {
-    return readStorage<UserProfile>(STORAGE_KEYS.USER_PROFILE, DEFAULT_USER);
+    return readStorage<UserProfile>(STORAGE_KEYS.USER_PROFILE, CLEAN_GUEST_USER);
   }
 
   public updateUser(partial: Partial<UserProfile>): UserProfile {
     const current = this.getUser();
-    const updated = { ...current, ...partial };
+    const updated = { ...current, ...partial, updatedAt: new Date().toISOString() };
     writeStorage(STORAGE_KEYS.USER_PROFILE, updated);
-    this.addAuditLog('USER_UPDATED', 'user', updated.id, `Profile updated: ${updated.name}`);
+    this.addAuditLog('USER_UPDATED', 'user', updated.id, `Profile updated: ${updated.name || updated.id}`);
     return updated;
+  }
+
+  /**
+   * Binds an authenticated Firebase UID cleanly while preserving real user records
+   * and stripping any temporary guest demo rows.
+   */
+  public bindFirebaseUser(uid: string, profileUpdates: Partial<UserProfile>, initialShop?: Partial<Shop>): UserProfile {
+    const current = this.getUser();
+    const wasDemo = Boolean(current.isDemoMode);
+    if (wasDemo) {
+      this.clearGuestDemoData();
+    }
+
+    const updated: UserProfile = {
+      ...current,
+      ...profileUpdates,
+      id: uid,
+      isGuest: false,
+      isDemoMode: false,
+      updatedAt: new Date().toISOString(),
+    };
+    writeStorage(STORAGE_KEYS.USER_PROFILE, updated);
+
+    // Ensure active shop belongs to this UID cleanly
+    const shops = this.getShops();
+    if (initialShop && initialShop.name) {
+      const existingDefault = shops.find(s => s.id === 'shop_default' && s.name === 'My Shop');
+      if (existingDefault) {
+        const merged: Shop = {
+          ...existingDefault,
+          ...initialShop,
+          ownerId: uid,
+          updatedAt: new Date().toISOString(),
+        };
+        const nextShops = shops.map(s => (s.id === 'shop_default' ? merged : s));
+        writeStorage(STORAGE_KEYS.SHOPS, nextShops);
+        writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, merged.id);
+        updated.activeShopId = merged.id;
+        writeStorage(STORAGE_KEYS.USER_PROFILE, updated);
+      } else if (!shops.some(s => s.name === initialShop.name && s.ownerId === uid)) {
+        const createdShop = this.createShop(
+          initialShop.name,
+          initialShop.category || 'Kirana / General Store',
+          initialShop.phoneNumber || updated.phoneNumber || '',
+          initialShop.address || '',
+          initialShop.upiId,
+          initialShop.gstNumber,
+          initialShop
+        );
+        updated.activeShopId = createdShop.id;
+        writeStorage(STORAGE_KEYS.USER_PROFILE, updated);
+      }
+    } else {
+      const migratedShops = shops.map(s =>
+        s.ownerId === 'guest_local' || s.ownerId === 'user_101' ? { ...s, ownerId: uid } : s
+      );
+      writeStorage(STORAGE_KEYS.SHOPS, migratedShops);
+    }
+
+    return updated;
+  }
+
+  /**
+   * Signs out user session while preserving local SQLite/offline business records intact.
+   */
+  public logoutPreserveLocalData(): UserProfile {
+    const current = this.getUser();
+    const guestProfile: UserProfile = {
+      ...current,
+      id: 'guest_local',
+      isGuest: true,
+      authProvider: 'guest',
+      activeSessionId: undefined,
+      plan: 'free',
+      hasCloudPlus: false,
+      updatedAt: new Date().toISOString(),
+    };
+    writeStorage(STORAGE_KEYS.USER_PROFILE, guestProfile);
+    this.addAuditLog('USER_LOGOUT', 'user', current.id, 'User signed out; local records preserved.');
+    return guestProfile;
   }
 
   public setMode(mode: AppMode): UserProfile {
@@ -723,19 +398,28 @@ export class StorageService {
 
   // --- Shops ---
   public getActiveShop(): Shop {
-    const shops = readStorage<Shop[]>(STORAGE_KEYS.SHOPS, DEFAULT_SHOPS);
-    const activeId = readStorage<string>(STORAGE_KEYS.ACTIVE_SHOP_ID, 'shop_001');
-    return shops.find(s => s.id === activeId) || shops[0] || DEFAULT_SHOPS[0];
+    const shops = readStorage<Shop[]>(STORAGE_KEYS.SHOPS, [CLEAN_DEFAULT_SHOP]);
+    const activeId = readStorage<string>(STORAGE_KEYS.ACTIVE_SHOP_ID, CLEAN_DEFAULT_SHOP.id);
+    return shops.find(s => s.id === activeId) || shops[0] || CLEAN_DEFAULT_SHOP;
   }
 
   public getShops(): Shop[] {
-    return readStorage<Shop[]>(STORAGE_KEYS.SHOPS, DEFAULT_SHOPS);
+    return readStorage<Shop[]>(STORAGE_KEYS.SHOPS, [CLEAN_DEFAULT_SHOP]);
   }
 
-  public createShop(name: string, category: string, phoneNumber: string, address: string, upiId?: string, gstNumber?: string): Shop {
+  public createShop(
+    name: string,
+    category: string,
+    phoneNumber: string,
+    address: string,
+    upiId?: string,
+    gstNumber?: string,
+    extra?: Partial<Shop>
+  ): Shop {
     const shops = this.getShops();
     const user = this.getUser();
     const newShop: Shop = {
+      ...extra,
       id: `shop_${Date.now()}`,
       name,
       ownerId: user.id,
@@ -1003,21 +687,101 @@ export class StorageService {
     all.push(newProd);
     writeStorage(STORAGE_KEYS.PRODUCTS, all);
 
-    this.recordStockMovement(newProd.id, newProd.name, 'IN', newProd.availableQuantity, newProd.availableQuantity, 'Initial stock setup');
+    if (newProd.itemType !== 'SERVICE' && newProd.isStockTracked !== false && newProd.availableQuantity > 0) {
+      this.recordStockMovement(newProd.id, newProd.name, 'IN', newProd.availableQuantity, newProd.availableQuantity, 'Initial stock setup');
+    }
     this.queueSync('product', 'create', newProd);
     return newProd;
+  }
+
+  public updateProduct(id: string, updates: Partial<Product>): Product {
+    const all = readStorage<Product[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
+    const index = all.findIndex(p => p.id === id);
+    if (index === -1) throw new Error('Product not found');
+    const updated: Product = {
+      ...all[index],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    all[index] = updated;
+    writeStorage(STORAGE_KEYS.PRODUCTS, all);
+    this.queueSync('product', 'update', updated);
+    return updated;
+  }
+
+  public deleteProduct(id: string): void {
+    const all = readStorage<Product[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
+    const updated = all.filter(p => p.id !== id);
+    writeStorage(STORAGE_KEYS.PRODUCTS, updated);
+    this.queueSync('product', 'delete', { id });
+  }
+
+  public adjustProductStock(
+    productId: string,
+    action: 'ADD' | 'REDUCE' | 'SET',
+    quantity: number,
+    reason?: string
+  ): Product {
+    const all = readStorage<Product[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
+    const prod = all.find(p => p.id === productId);
+    if (!prod) throw new Error('Product not found');
+
+    if (prod.itemType === 'SERVICE' || prod.isStockTracked === false) {
+      // Services and untracked items do not track quantity
+      return prod;
+    }
+
+    const currentQty = prod.availableQuantity || 0;
+    let newQty: number;
+    let change: number;
+    let moveType: 'IN' | 'OUT' | 'ADJUSTMENT' | 'SET';
+
+    if (action === 'ADD') {
+      change = Math.abs(quantity);
+      newQty = currentQty + change;
+      moveType = 'IN';
+    } else if (action === 'REDUCE') {
+      change = -Math.abs(quantity);
+      newQty = Math.max(0, currentQty - Math.abs(quantity));
+      moveType = 'OUT';
+    } else {
+      // SET current count
+      newQty = Math.max(0, quantity);
+      change = newQty - currentQty;
+      moveType = 'SET';
+    }
+
+    prod.availableQuantity = newQty;
+    prod.updatedAt = new Date().toISOString();
+    writeStorage(STORAGE_KEYS.PRODUCTS, all);
+
+    this.recordStockMovement(
+      prod.id,
+      prod.name,
+      moveType,
+      change,
+      newQty,
+      reason || `Stock manual adjustment (${action})`
+    );
+    this.queueSync('product', 'update', prod);
+    return prod;
   }
 
   public updateProductStock(
     productId: string,
     quantityChange: number,
-    type: 'IN' | 'OUT' | 'ADJUSTMENT' | 'DAMAGE',
+    type: 'IN' | 'OUT' | 'ADJUSTMENT' | 'DAMAGE' | 'SET',
     reason?: string,
     referenceId?: string
   ): Product {
     const all = readStorage<Product[]>(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS);
     const prod = all.find(p => p.id === productId);
     if (!prod) throw new Error('Product not found');
+
+    // Skip quantity deduction for services or untracked products
+    if (prod.itemType === 'SERVICE' || prod.isStockTracked === false) {
+      return prod;
+    }
 
     const effectiveChange = type === 'OUT' || type === 'DAMAGE' ? -Math.abs(quantityChange) : Math.abs(quantityChange);
     const newQty = Math.max(0, prod.availableQuantity + effectiveChange);
@@ -1029,10 +793,116 @@ export class StorageService {
     return prod;
   }
 
+  // --- Master Catalogue Offline Management ---
+  public getDownloadedCategories(): string[] {
+    return readStorage<string[]>(STORAGE_KEYS.DOWNLOADED_CATEGORIES, ['kirana']);
+  }
+
+  public downloadCategory(categoryId: string): void {
+    const downloaded = this.getDownloadedCategories();
+    if (!downloaded.includes(categoryId)) {
+      downloaded.push(categoryId);
+      writeStorage(STORAGE_KEYS.DOWNLOADED_CATEGORIES, downloaded);
+      this.addAuditLog('CATALOGUE_DOWNLOADED', 'inventory', categoryId, `Downloaded category ${categoryId}`);
+    }
+  }
+
+  public removeDownloadedCategory(categoryId: string): void {
+    const downloaded = this.getDownloadedCategories().filter(c => c !== categoryId);
+    writeStorage(STORAGE_KEYS.DOWNLOADED_CATEGORIES, downloaded);
+  }
+
+  public getAllMasterCategories(): MasterCatalogueCategory[] {
+    return MASTER_CATEGORIES;
+  }
+
+  public getMasterItems(categoryId?: string, search?: string): MasterCatalogueItem[] {
+    let items = MASTER_CATALOGUE_ITEMS;
+    if (categoryId && categoryId !== 'all') {
+      items = items.filter(i => i.categoryId === categoryId);
+    }
+    if (search && search.trim()) {
+      const q = search.toLowerCase().trim();
+      items = items.filter(
+        i =>
+          i.name.toLowerCase().includes(q) ||
+          i.categoryName.toLowerCase().includes(q) ||
+          (i.brand && i.brand.toLowerCase().includes(q)) ||
+          i.searchKeywords.some(k => k.toLowerCase().includes(q))
+      );
+    }
+    return items;
+  }
+
+  public adoptMasterItem(
+    masterItemId: string,
+    customPricePaise?: number,
+    isStockTracked?: boolean,
+    initialStock?: number
+  ): Product {
+    const master = MASTER_CATALOGUE_ITEMS.find(i => i.id === masterItemId);
+    if (!master) throw new Error('Master catalogue item not found');
+
+    const shop = this.getActiveShop();
+    const existing = this.getProducts(shop.id).find(p => p.masterItemId === masterItemId || p.name === master.name);
+    if (existing) {
+      return existing; // already adopted
+    }
+
+    const isTracked = isStockTracked !== undefined ? isStockTracked : master.isTrackedByDefault;
+    const pricePaise = customPricePaise !== undefined ? customPricePaise : (master.referencePricePaise || 0);
+
+    const newProd = this.addProduct({
+      name: master.name,
+      sku: `${master.categoryId.toUpperCase().slice(0, 4)}-${Date.now().toString().slice(-4)}`,
+      category: master.categoryName,
+      itemType: master.itemType,
+      unit: (master.defaultUnit as any) || 'pcs',
+      purchasePricePaise: Math.round(pricePaise * 0.8), // default 20% margin
+      sellingPricePaise: pricePaise,
+      availableQuantity: isTracked ? (initialStock || 0) : 0,
+      isStockTracked: isTracked,
+      lowStockThreshold: 5,
+      masterItemId: master.id,
+      brand: master.brand,
+      isActive: true,
+    });
+
+    return newProd;
+  }
+
+  public suggestMasterItem(
+    name: string,
+    category: string,
+    itemType: CatalogueItemType,
+    unit: string
+  ): CatalogueSuggestion {
+    const shop = this.getActiveShop();
+    const suggestion: CatalogueSuggestion = {
+      id: `sug_${Date.now()}`,
+      shopId: shop.id,
+      name,
+      category,
+      itemType,
+      unit,
+      createdAt: new Date().toISOString(),
+    };
+    const all = readStorage<CatalogueSuggestion[]>(STORAGE_KEYS.CATALOGUE_SUGGESTIONS, []);
+    all.unshift(suggestion);
+    writeStorage(STORAGE_KEYS.CATALOGUE_SUGGESTIONS, all);
+    return suggestion;
+  }
+
+  public getSuggestions(): CatalogueSuggestion[] {
+    const shop = this.getActiveShop();
+    const all = readStorage<CatalogueSuggestion[]>(STORAGE_KEYS.CATALOGUE_SUGGESTIONS, []);
+    return all.filter(s => s.shopId === shop.id);
+  }
+
   public recordStockMovement(
     productId: string,
     productName: string,
-    type: 'IN' | 'OUT' | 'ADJUSTMENT' | 'DAMAGE',
+    type: 'IN' | 'OUT' | 'ADJUSTMENT' | 'DAMAGE' | 'SET',
     quantityChange: number,
     quantityAfter: number,
     reason?: string,
@@ -1524,22 +1394,22 @@ export class StorageService {
   }
 
   public getAuditLogs(): AuditLog[] {
-    return readStorage<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, DEFAULT_AUDIT_LOGS).slice(0, 50);
+    return readStorage<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, []).slice(0, 50);
   }
 
   public addAuditLog(action: string, targetType: AuditLog['targetType'], targetId: string, details: string) {
     const user = this.getUser();
     const log: AuditLog = {
-      id: `log_${Date.now()}`,
+      id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
       action,
       actorId: user.id,
-      actorName: user.name,
+      actorName: user.name || 'Local User',
       targetType,
       targetId,
       details,
       timestamp: new Date().toISOString(),
     };
-    const logs = readStorage<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, DEFAULT_AUDIT_LOGS);
+    const logs = readStorage<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, []);
     logs.unshift(log);
     writeStorage(STORAGE_KEYS.AUDIT_LOGS, logs.slice(0, 100));
   }
@@ -1597,8 +1467,44 @@ export class StorageService {
     }
   }
 
+  /**
+   * Explicitly loads isolated Sample Demo records ONLY for Guest Mode preview.
+   * Never syncs to Firebase and is cleared cleanly upon real registration/login.
+   */
+  public loadGuestDemoData(): void {
+    const user = this.getUser();
+    if (!user.isGuest) return;
+    const existingShops = this.getShops();
+    if (!existingShops.some(s => s.id === SAMPLE_DEMO_SHOP.id)) {
+      writeStorage(STORAGE_KEYS.SHOPS, [...existingShops, SAMPLE_DEMO_SHOP]);
+    }
+    writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, SAMPLE_DEMO_SHOP.id);
+    const existingCusts = readStorage<Customer[]>(STORAGE_KEYS.CUSTOMERS, []).filter(c => !c.id.startsWith('demo_'));
+    writeStorage(STORAGE_KEYS.CUSTOMERS, [...existingCusts, ...SAMPLE_DEMO_CUSTOMERS]);
+    this.updateUser({ isDemoMode: true, activeShopId: SAMPLE_DEMO_SHOP.id });
+  }
+
+  public clearGuestDemoData(): void {
+    const shops = this.getShops().filter(s => s.id !== SAMPLE_DEMO_SHOP.id);
+    const nextShops = shops.length > 0 ? shops : [CLEAN_DEFAULT_SHOP];
+    writeStorage(STORAGE_KEYS.SHOPS, nextShops);
+    writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, nextShops[0].id);
+    const customers = readStorage<Customer[]>(STORAGE_KEYS.CUSTOMERS, []).filter(c => !c.id.startsWith('demo_'));
+    writeStorage(STORAGE_KEYS.CUSTOMERS, customers);
+    const user = this.getUser();
+    if (user.isDemoMode || user.activeShopId === SAMPLE_DEMO_SHOP.id) {
+      writeStorage(STORAGE_KEYS.USER_PROFILE, {
+        ...user,
+        isDemoMode: false,
+        activeShopId: nextShops[0].id,
+      });
+    }
+  }
+
+  /**
+   * Alias preserved for compatibility; clears only guest demo data without deleting real accounts.
+   */
   public resetToSampleData(): void {
-    localStorage.clear();
-    this.initDefaults();
+    this.clearGuestDemoData();
   }
 }

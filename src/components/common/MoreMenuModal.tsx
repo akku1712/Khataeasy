@@ -10,7 +10,6 @@ import {
   FileBarChart2,
   BookOpen,
   Settings,
-  ShieldAlert,
   Sparkles,
   Globe2,
   ChevronRight,
@@ -37,7 +36,6 @@ interface MoreMenuModalProps {
   onToggleMode: (mode: AppMode) => void;
   onOpenLanguage: () => void;
   onOpenPlans: () => void;
-  onOpenAdmin: () => void;
   onOpenProfile: () => void;
   onOpenVoiceEntry?: () => void;
 }
@@ -52,7 +50,6 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
   onToggleMode,
   onOpenLanguage,
   onOpenPlans,
-  onOpenAdmin,
   onOpenProfile,
   onOpenVoiceEntry,
 }) => {
@@ -73,38 +70,38 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
     {
       id: 'inventory',
       label: t.navInventory,
-      sub: 'Manage products, stock in/out & low stock alerts',
+      sub: t.myCatalogue + ' · ' + t.adjustStock,
       icon: Boxes,
       badge: user.plan === 'free' ? 'PRO' : undefined,
     },
     {
       id: 'cashbook',
-      label: 'Daily Cashbook (Rojmel)',
-      sub: 'Drawer cash in/out, sales, jama & physical count',
+      label: t.navCashbook,
+      sub: t.openingCash + ' · ' + t.closingCash,
       icon: Banknote,
     },
     {
       id: 'expenses',
-      label: 'Shop Expenses & Profit Summary',
-      sub: 'Rent, salaries, power & net operating earnings',
+      label: t.navExpenses,
+      sub: t.recordExpense,
       icon: Wallet,
     },
     {
       id: 'reports',
-      label: t.navReports + ' (PDF)',
-      sub: 'Cashbook, customer balances & printable PDF reports',
+      label: t.navReports,
+      sub: t.downloadPdf,
       icon: FileBarChart2,
     },
     {
       id: 'passbook',
-      label: 'Passbook & Cloud Backup',
-      sub: 'Print passbook, download JSON backup & restore',
+      label: t.navPassbook,
+      sub: t.offlineReady,
       icon: BookOpen,
     },
     {
       id: 'settings',
-      label: 'Shop & Account Profile',
-      sub: 'Manage shop details, GSTIN and multi-shop switcher',
+      label: t.navSettings,
+      sub: t.settingsSubtitle,
       icon: User,
       action: onOpenProfile,
     },
@@ -113,26 +110,26 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
   const personalMenuItems: MenuItem[] = [
     {
       id: 'p_savings',
-      label: 'Savings Goals & Piggy Bank',
-      sub: 'Emergency fund, vehicle, gold & education targets',
+      label: t.navSavingsGoals,
+      sub: t.savingsGoalsSub,
       icon: Target,
     },
     {
       id: 'p_calculators',
-      label: 'Everyday Calculators',
-      sub: 'GST tax, loan EMI, discounts and percentages',
+      label: t.navCalculators,
+      sub: t.calculatorsSub,
       icon: Calculator,
     },
     {
       id: 'p_borrowed',
-      label: 'Borrowed & Lent Money',
-      sub: 'Track informal loans with friends and family',
+      label: t.navBorrowedLent,
+      sub: t.borrowedLentSub,
       icon: Users,
     },
     {
       id: 'voice',
-      label: 'Voice Entry (8 Languages)',
-      sub: 'Fast hands-free entry in Telugu, Hindi, Tamil, etc.',
+      label: t.voiceEntryTitle,
+      sub: t.voiceEntrySub,
       icon: Mic,
       action: () => {
         if (onOpenVoiceEntry) onOpenVoiceEntry();
@@ -140,8 +137,8 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
     },
     {
       id: 'settings',
-      label: 'Personal Profile & Settings',
-      sub: 'Manage personal details and backup data',
+      label: t.navSettings,
+      sub: t.settingsSubtitle,
       icon: User,
       action: onOpenProfile,
     },
@@ -158,10 +155,10 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              {isShop ? 'Shop Business Features' : 'Personal Features'}
+              {isShop ? t.shopBusinessHeader : t.personalFinanceHeader}
             </h2>
             <p className="text-[11px] text-slate-500">
-              Current Mode: <strong className="text-purple-700">{isShop ? 'Shop Mode' : 'Personal Mode'}</strong>
+              <strong className="text-purple-700">{isShop ? t.shopModeTitle : t.personalModeTitle}</strong>
             </p>
           </div>
           <button
@@ -187,12 +184,10 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
               </div>
               <div>
                 <span className="font-extrabold text-xs text-purple-900 block">
-                  Switch to {isShop ? 'Personal & Family Mode' : 'Shop & Business Mode'}
+                  {t.switchMode}: {isShop ? t.personalModeTitle : t.shopModeTitle}
                 </span>
                 <span className="text-[10px] text-purple-700">
-                  {isShop
-                    ? 'Track household expenses, bills & savings'
-                    : 'Manage customer credit, billing & inventory'}
+                  {isShop ? t.personalModeSub : t.shopModeSub}
                 </span>
               </div>
             </div>
@@ -239,27 +234,16 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
             );
           })}
 
-          <div className="pt-2 grid grid-cols-2 gap-2">
+          <div className="pt-2">
             <button
               onClick={() => {
                 onClose();
                 onOpenLanguage();
               }}
-              className="p-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-2 text-xs font-bold text-slate-700 transition-colors"
+              className="w-full p-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center gap-2 text-xs font-bold text-slate-700 transition-colors"
             >
               <Globe2 className="w-4 h-4 text-purple-600" />
-              <span>Language: {user.language.toUpperCase()}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                onClose();
-                onOpenAdmin();
-              }}
-              className="p-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-2 text-xs font-bold text-slate-700 transition-colors"
-            >
-              <ShieldAlert className="w-4 h-4 text-purple-600" />
-              <span>Admin Console</span>
+              <span>{t.languageSettings}: {user.language.toUpperCase()}</span>
             </button>
           </div>
         </div>

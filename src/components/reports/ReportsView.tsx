@@ -339,22 +339,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       )}
 
       {/* Tab 5: Trends & Analytics (Premium) */}
-      {activeTab === 'trends' && (
-        <div className="p-8 rounded-3xl bg-white border border-slate-200/80 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center mx-auto mb-3">
-            <TrendingUp className="w-6 h-6" />
+      {activeTab === 'trends' && (() => {
+        const overdueCount = customers.filter(c => c.isOverdue && c.currentBalancePaise > 0).length;
+        const overduePct = customers.length > 0 ? ((overdueCount / customers.length) * 100).toFixed(1) : '0.0';
+        const customersWithTx = new Set(customerTransactions.map(tx => tx.customerId)).size;
+        const activeRatio = customers.length > 0 ? Math.round((customersWithTx / customers.length) * 100) : 0;
+        return (
+          <div className="p-8 rounded-3xl bg-white border border-slate-200/80 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center mx-auto mb-3">
+              <TrendingUp className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-bold text-slate-900">Business Credit Analytics</h3>
+            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+              Live metrics computed directly from your local ledger entries and customer accounts.
+            </p>
+            <div className="mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-700 max-w-sm mx-auto text-left space-y-1.5">
+              <div>Total Customers Tracked: <span className="font-bold">{customers.length}</span></div>
+              <div>Overdue Customers: <span className="font-bold text-amber-600">{overduePct}% ({overdueCount})</span></div>
+              <div>Active Ledger Participation: <span className="font-bold text-emerald-600">{activeRatio}%</span></div>
+            </div>
           </div>
-          <h3 className="text-base font-bold text-slate-900">Advanced Business Analytics</h3>
-          <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-            Deep dive into customer recovery cycles, supplier payment velocity, fast moving products, and overdue ageing buckets.
-          </p>
-          <div className="mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-700 max-w-sm mx-auto text-left space-y-1.5">
-            <div>Average Debt Collection Period: <span className="font-bold">14 days</span></div>
-            <div>Overdue Percentage: <span className="font-bold text-amber-600">8.4%</span></div>
-            <div>Repeat Customer Ratio: <span className="font-bold text-emerald-600">92%</span></div>
-          </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

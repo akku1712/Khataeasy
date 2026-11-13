@@ -121,10 +121,10 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <Wallet className="w-6 h-6 text-purple-600" />
-            Family &amp; Personal Expenses
+            {t.familyPersonalExpenses}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            Categorized daily income, household spending &amp; cashflow overview
+            {t.personalExpenseSub}
           </p>
         </div>
 
@@ -146,7 +146,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
             className="py-2.5 px-4 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shadow-purple-500/20 transition-colors shrink-0"
           >
             <Plus className="w-4 h-4" />
-            Add Entry
+            {t.addEntry}
           </button>
         </div>
       </div>
@@ -155,7 +155,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Month's Income</span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">{t.monthsIncome}</span>
             <div className="text-xl font-black text-emerald-600 tabular-nums">
               +{formatCurrency(monthIncomePaise)}
             </div>
@@ -167,7 +167,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
 
         <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Month's Expenses</span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">{t.monthsExpenses}</span>
             <div className="text-xl font-black text-rose-600 tabular-nums">
               -{formatCurrency(monthExpensePaise)}
             </div>
@@ -179,7 +179,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
 
         <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Net Balance</span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">{t.netBalance}</span>
             <div
               className={`text-xl font-black tabular-nums ${
                 monthSavingsPaise >= 0 ? 'text-purple-700' : 'text-rose-600'
@@ -202,7 +202,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
             activeTab === 'ALL' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          All
+          {t.all}
         </button>
         <button
           onClick={() => setActiveTab('EXPENSE')}
@@ -210,7 +210,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
             activeTab === 'EXPENSE' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          Expenses Only
+          {t.expensesOnly}
         </button>
         <button
           onClick={() => setActiveTab('INCOME')}
@@ -218,7 +218,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
             activeTab === 'INCOME' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          Income Only
+          {t.incomeOnly}
         </button>
       </div>
 
@@ -226,17 +226,17 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
       <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <h2 className="font-bold text-base text-slate-900">
-            Records for {selectedMonth} ({filteredTxs.length})
+            {t.recordsFor} {selectedMonth} ({filteredTxs.length})
           </h2>
-          <span className="text-xs text-slate-500">Instant offline saving</span>
+          <span className="text-xs text-slate-500">{t.instantOfflineSaving}</span>
         </div>
 
         {filteredTxs.length === 0 ? (
           <div className="py-12 text-center text-slate-400">
             <Wallet className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-            <p className="font-semibold text-slate-600">No records found for this period</p>
+            <p className="font-semibold text-slate-600">{t.noPeriodRecords}</p>
             <p className="text-xs text-slate-400 mt-0.5">
-              Tap "+ Add Entry" to record your grocery, petrol, salary or bill expense.
+              {t.noPersonalRecords}
             </p>
           </div>
         ) : (
@@ -285,7 +285,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
                     <button
                       onClick={() => onDeleteTransaction(tx.id)}
                       className="p-1 rounded-lg text-slate-300 hover:text-rose-600 transition-colors"
-                      title="Delete entry"
+                      title={t.delete}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -305,7 +305,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
             className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-100 space-y-3"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Add Personal Record</h3>
+              <h3 className="font-bold text-base text-slate-900">{t.addPersonalRecord}</h3>
               <button
                 type="button"
                 onClick={() => setIsAddOpen(false)}
@@ -327,7 +327,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
                   txType === 'EXPENSE' ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Expense (-)
+                {t.expenseLabel}
               </button>
               <button
                 type="button"
@@ -339,12 +339,12 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
                   txType === 'INCOME' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Income (+)
+                {t.incomeLabel}
               </button>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Amount (₹)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t.amount}</label>
               <input
                 type="number"
                 min="0.01"
@@ -359,7 +359,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t.categoryLabel}</label>
               <select
                 value={category}
                 onChange={e => setCategory(e.target.value)}
@@ -380,7 +380,7 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Date</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t.date}</label>
               <input
                 type="date"
                 required
@@ -392,13 +392,13 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Description (Optional)
+                {t.optionalDescription}
               </label>
               <input
                 type="text"
                 value={description}
                 onChange={e => setDescription(e.target.value)}
-                placeholder="e.g. Vegetables from Sunday rythu bazaar"
+                placeholder={t.descriptionPlaceholder}
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
               />
             </div>
@@ -409,13 +409,13 @@ export const PersonalExpenseTracker: React.FC<PersonalExpenseTrackerProps> = ({
                 onClick={() => setIsAddOpen(false)}
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="submit"
                 className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700"
               >
-                Save
+                {t.save}
               </button>
             </div>
           </form>

@@ -1,0 +1,18 @@
+{
+  "name": "khataeasy-admin",
+  "role": "Isolated Platform Admin Console",
+  "domain": "admin.bsmofficial.in",
+  "productionBranch": "main",
+  "rootDirectory": "/",
+  "buildCommand": "npm run build:cf:admin",
+  "buildOutputDirectory": "dist-cf-admin",
+  "environmentVariables": {
+    "NODE_VERSION": "22",
+    "NPM_FLAGS": "--legacy-peer-deps"
+  },
+  "notes": [
+    "Compiles dist/index.html and dist/admin.html via Vite, then promotes dist/admin.html to dist-cf-admin/index.html.",
+    "Sets X-Robots-Tag: noindex, nofollow and strict security headers in dist-cf-admin/_headers.",
+    "Add admin.bsmofficial.in to Firebase Console -> Authentication -> Authorized domains."
+  ]
+}

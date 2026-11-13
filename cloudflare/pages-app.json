@@ -1,0 +1,19 @@
+{
+  "name": "khataeasy-app",
+  "role": "Main Consumer Web Application",
+  "domain": "bsmofficial.in",
+  "additionalDomains": ["www.bsmofficial.in"],
+  "productionBranch": "main",
+  "rootDirectory": "/",
+  "buildCommand": "npm run build:cf:app",
+  "buildOutputDirectory": "dist-cf-app",
+  "environmentVariables": {
+    "NODE_VERSION": "22",
+    "NPM_FLAGS": "--legacy-peer-deps"
+  },
+  "notes": [
+    "Compiles dist/index.html and dist/admin.html via Vite, then stages dist-cf-app without admin.html.",
+    "Includes _headers (with COOP same-origin-allow-popups for Firebase Google login) and SPA _redirects.",
+    "Add bsmofficial.in and www.bsmofficial.in to Firebase Console -> Authentication -> Authorized domains."
+  ]
+}
