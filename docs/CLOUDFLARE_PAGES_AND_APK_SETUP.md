@@ -1,8 +1,8 @@
 # KhataEasy — Cloudflare Pages Hosting & Android APK Build Guide
 
 This repository acts as the single source of truth for:
-1. **Main Consumer Web App** (`https://bsmofficial.in`) — Cloudflare Pages project `khataeasy-app`
-2. **Isolated Admin Console** (`https://admin.bsmofficial.in`) — Cloudflare Pages project `khataeasy-admin`
+1. **Main Consumer Web App** (`https://bsmofficial.in` preserved / `https://khataeasy-app.pages.dev`) — Cloudflare Pages project `khataeasy-app`
+2. **Isolated Admin Console** (`https://khataeasy-admin.pages.dev`, preserving `https://admin.bsmofficial.in` for future use) — Cloudflare Pages project `khataeasy-admin`
 3. **Android Application** (`com.khataeasy.app`) — Capacitor 8 APK/AAB via GitHub Actions
 
 Standard `npm run build` (`vite build`) always produces both `dist/index.html` and `dist/admin.html` cleanly, preserving `webDir: "dist"` for Capacitor Android (`npx cap sync android`).
@@ -33,9 +33,10 @@ Standard `npm run build` (`vite build`) always produces both `dist/index.html` a
   - Stages `dist-cf-app/` with `index.html`, `privacy.html`, `terms.html`, `assets/`, `_redirects`, and `_headers`.
   - Strips `admin.html` from `dist-cf-app/` so `/admin.html` is never exposed on `bsmofficial.in`.
 
-### Project B: Isolated Admin Console (`admin.bsmofficial.in`)
+### Project B: Isolated Admin Console (`khataeasy-admin.pages.dev`)
 - **Cloudflare Dashboard**: Workers & Pages → Create → Pages → Connect to Git → Select the same KhataEasy repository.
 - **Project Name**: `khataeasy-admin`
+- **Active Origin**: `https://khataeasy-admin.pages.dev` (custom domain `admin.bsmofficial.in` preserved for future cutover)
 - **Production Branch**: `main` (or `master`)
 - **Framework Preset**: `None`
 - **Build Command**:
@@ -50,24 +51,25 @@ Standard `npm run build` (`vite build`) always produces both `dist/index.html` a
 - **Environment Variables** (Production & Preview):
   - `NODE_VERSION` = `22`
   - `NPM_FLAGS` = `--legacy-peer-deps`
+  - Optional: `VITE_ALLOWED_ADMIN_ORIGINS` = `https://khataeasy-admin.pages.dev,https://admin.bsmofficial.in`
 - **What this build does**:
   - Compiles both `dist/index.html` and `dist/admin.html`.
-  - Promotes `admin.html` to `dist-cf-admin/index.html` so `https://admin.bsmofficial.in/` loads the Admin Console directly at root `/`.
+  - Promotes `admin.html` to `dist-cf-admin/index.html` so `https://khataeasy-admin.pages.dev/` loads the Admin Console directly at root `/`.
   - Applies `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` on HTML, and `Cross-Origin-Opener-Policy: same-origin-allow-popups` for Firebase Google Sign-In.
 
 ---
 
-## 2. Custom Domain & SSL Mapping in Cloudflare
+## 2. Custom Domain & SSL Mapping in Cloudflare (Preserved for Future Cutover)
 
 1. **In `khataeasy-app` → Custom domains → Set up a custom domain**:
    - Add `bsmofficial.in` (and optionally `www.bsmofficial.in`).
    - Since `bsmofficial.in` DNS is managed in Cloudflare, Cloudflare Pages will create the proxied CNAME/ALIAS DNS record automatically.
-2. **In `khataeasy-admin` → Custom domains → Set up a custom domain**:
-   - Add `admin.bsmofficial.in`.
-   - Cloudflare Pages will create the proxied CNAME record `admin` → `<khataeasy-admin>.pages.dev`.
+2. **In `khataeasy-admin` → Custom domains (Optional / Future)**:
+   - Immediately test and operate on `https://khataeasy-admin.pages.dev` (Cloudflare Pages provides automatic SSL).
+   - When ready for custom-domain cutover, add `admin.bsmofficial.in` (`admin` CNAME → `khataeasy-admin.pages.dev`).
 3. **Cloudflare SSL/TLS Mode**:
    - Set **SSL/TLS → Overview** for zone `bsmofficial.in` to **Full (strict)**.
-   - Wait until both custom domains show **Active** SSL status before testing login.
+   - Wait until domains show **Active** SSL status before testing login.
 
 ---
 
@@ -76,13 +78,15 @@ Standard `npm run build` (`vite build`) always produces both `dist/index.html` a
 - Web Firebase config is read from `firebase-applet-config.json` (Project ID: `substantial-access-dsmzh`, Firestore DB: `ai-studio-bharatdigitalkha-4a86c639-0eef-4b73-9d53-703eb0eca4d3`).
 - Do **NOT** store Firebase service account JSON files, private keys, or Android `.keystore` files in the GitHub repository or Cloudflare Pages environment variables.
 - **Required Firebase Console Settings (Owner Action)**:
-  1. **Firebase Console → Authentication → Settings → Authorized domains**: Add:
-     - `bsmofficial.in`
-     - `admin.bsmofficial.in`
-     - Any `*.pages.dev` preview subdomains if testing previews.
+  1. **Firebase Console → Authentication → Settings → Authorized domains**: Ensure ALL of these are present:
+     - `khataeasy-admin.pages.dev` *(Required for Admin login & Google Sign-In)*
+     - `khataeasy-app.pages.dev` *(if using Pages URL for main app)*
+     - `bsmofficial.in` *(preserved)*
+     - `admin.bsmofficial.in` *(preserved for future cutover)*
+     - `substantial-access-dsmzh.firebaseapp.com` *(default Firebase authDomain)*
   2. **Firebase Console → Authentication → Sign-in method**:
      - Confirm **Google** is enabled and verify **Email/Password** & **Phone** providers are enabled before testing those flows.
-  3. **Firestore Rules**: `firestore.rules` is ready locally; deploy only when you explicitly approve deployment.
+  3. **Firestore Rules**: `firestore.rules` is identity/RBAC-gated (zero domain restriction); deploy only when you explicitly approve deployment.
 
 ---
 

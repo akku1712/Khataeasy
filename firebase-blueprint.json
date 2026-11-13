@@ -222,15 +222,18 @@
     },
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Server-verified platform administrator role assignment.",
+      "description": "Server-verified platform administrator role assignment and non-secret security metadata (passwords never stored in Firestore).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[a-z0-9_]+$" },
         "email": { "type": "string", "maxLength": 120 },
         "role": { "type": "string", "enum": ["superadmin", "support_admin", "finance_admin", "operations_admin"] },
-        "isActive": { "type": "boolean" }
+        "isActive": { "type": "boolean" },
+        "mustChangePassword": { "type": "boolean" },
+        "passwordChangedAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["uid", "email", "role", "isActive"]
+      "required": ["uid", "username", "email", "role", "isActive", "mustChangePassword"]
     }
   },
   "firestore": {

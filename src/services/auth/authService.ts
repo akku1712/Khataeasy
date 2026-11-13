@@ -92,6 +92,10 @@ export function mapFirebaseAuthError(error: any): string {
       return 'This sign-in provider is not yet enabled in Firebase Console (Authentication -> Sign-in method).';
     case 'auth/popup-closed-by-user':
       return 'Sign-in window closed before completion.';
+    case 'auth/popup-blocked':
+      return 'Sign-in popup was blocked by the browser. Allow popups for this site and retry.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not yet allowlisted in Firebase Authentication -> Settings -> Authorized domains (add khataeasy-admin.pages.dev / bsmofficial.in).';
     case 'auth/network-request-failed':
       return 'Network unavailable. Check your internet connection and retry.';
     case 'auth/credential-already-in-use':

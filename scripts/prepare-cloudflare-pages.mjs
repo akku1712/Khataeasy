@@ -50,7 +50,7 @@ if (target === 'app') {
   fs.writeFileSync(path.join(outDir, '_headers'), headers, 'utf8');
   console.log(`Prepared Cloudflare Pages Main App output at ${path.relative(rootDir, outDir)}/`);
 } else {
-  // Promote dist/admin.html -> index.html for isolated admin.bsmofficial.in root serving
+  // Promote dist/admin.html -> index.html for isolated khataeasy-admin.pages.dev (and preserved admin.bsmofficial.in) root serving
   const adminSrc = path.join(outDir, 'admin.html');
   const rootIndex = path.join(outDir, 'index.html');
   fs.copyFileSync(adminSrc, rootIndex);
@@ -68,7 +68,7 @@ if (target === 'app') {
     '  X-Robots-Tag: noindex, nofollow',
     '  X-Frame-Options: DENY',
     '  X-Content-Type-Options: nosniff',
-    '  Referrer-Policy: no-referrer',
+    '  Referrer-Policy: strict-origin-when-cross-origin',
     '  Permissions-Policy: camera=(), geolocation=(), microphone=()',
     '  Cross-Origin-Opener-Policy: same-origin-allow-popups',
     '',

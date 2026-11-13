@@ -1,7 +1,13 @@
 {
   "name": "khataeasy-admin",
   "role": "Isolated Platform Admin Console",
-  "domain": "admin.bsmofficial.in",
+  "primaryOrigin": "https://khataeasy-admin.pages.dev",
+  "domain": "khataeasy-admin.pages.dev",
+  "preservedCustomDomain": "admin.bsmofficial.in",
+  "allowedAdminOrigins": [
+    "https://khataeasy-admin.pages.dev",
+    "https://admin.bsmofficial.in"
+  ],
   "productionBranch": "main",
   "rootDirectory": "/",
   "buildCommand": "npm run build:cf:admin",
@@ -12,7 +18,7 @@
   },
   "notes": [
     "Compiles dist/index.html and dist/admin.html via Vite, then promotes dist/admin.html to dist-cf-admin/index.html.",
-    "Sets X-Robots-Tag: noindex, nofollow and strict security headers in dist-cf-admin/_headers.",
-    "Add admin.bsmofficial.in to Firebase Console -> Authentication -> Authorized domains."
+    "Sets X-Robots-Tag: noindex, nofollow, strict headers, and COOP same-origin-allow-popups in dist-cf-admin/_headers.",
+    "Add khataeasy-admin.pages.dev to Firebase Console -> Authentication -> Authorized domains (keep bsmofficial.in and admin.bsmofficial.in preserved)."
   ]
 }

@@ -22,12 +22,18 @@ import {
   KeyRound,
   CheckCircle2,
   Database,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  updatePassword,
   sendPasswordResetEmail,
   signOut,
   User as FirebaseUser,
@@ -41,6 +47,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   limit,
 } from 'firebase/firestore';
 import {
@@ -69,14 +76,82 @@ const ADMIN_ROLES: AdminRole[] = [
   'operations_admin',
 ];
 
-const BOOTSTRAP_OWNER_EMAIL = 'akashraj8434@gmail.com';
+const SUPER_ADMIN_USERNAME = 'owner';
+const OWNER_AUTH_EMAIL = (
+  import.meta.env.VITE_ADMIN_OWNER_EMAIL || 'akashraj8434@gmail.com'
+)
+  .trim()
+  .toLowerCase();
+
+const DEFAULT_ALLOWED_ADMIN_ORIGINS = [
+  'https://khataeasy-admin.pages.dev',
+  'https://admin.bsmofficial.in', // preserved for future custom-domain cutover
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+];
+
+function getAllowedAdminOrigins(): string[] {
+  const extra = (import.meta.env.VITE_ALLOWED_ADMIN_ORIGINS || '')
+    .split(',')
+    .map((s: string) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return Array.from(new Set([...DEFAULT_ALLOWED_ADMIN_ORIGINS, ...extra]));
+}
+
+function isAuthorizedAdminOrigin(): boolean {
+  if (typeof window === 'undefined') return true;
+  const origin = window.location.origin.replace(/\/+$/, '');
+  const hostname = window.location.hostname.toLowerCase();
+  const allowlist = getAllowedAdminOrigins();
+
+  if (allowlist.includes(origin)) return true;
+  // Allow Cloudflare Pages preview deployments for khataeasy-admin (*.khataeasy-admin.pages.dev)
+  if (/^https:\/\/[a-z0-9-]+\.khataeasy-admin\.pages\.dev$/i.test(origin)) return true;
+  // Allow local dev & AI Studio preview URLs
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.run.app')) {
+    return true;
+  }
+  return false;
+}
+
+function resolveAdminLoginEmail(identifier: string): { email: string | null; error?: string } {
+  const clean = identifier.trim().toLowerCase();
+  if (!clean) {
+    return { email: null, error: 'Enter admin username ("owner") or authorized admin email.' };
+  }
+  if (clean === SUPER_ADMIN_USERNAME) {
+    return { email: OWNER_AUTH_EMAIL };
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return { email: clean };
+  }
+  return {
+    email: null,
+    error: 'Unknown admin username. Use "owner" for Super Admin or enter your assigned admin email.',
+  };
+}
+
+function validateStrongAdminPassword(newPwd: string, currentPwd?: string): string | null {
+  if (newPwd.length < 12) return 'New password must be at least 12 characters long.';
+  if (!/[A-Z]/.test(newPwd)) return 'Include at least 1 uppercase letter (A-Z).';
+  if (!/[a-z]/.test(newPwd)) return 'Include at least 1 lowercase letter (a-z).';
+  if (!/[0-9]/.test(newPwd)) return 'Include at least 1 number (0-9).';
+  if (!/[^A-Za-z0-9]/.test(newPwd)) return 'Include at least 1 special character (e.g. !@#$%^&*).';
+  if (currentPwd && newPwd === currentPwd) {
+    return 'New password must be different from your temporary password.';
+  }
+  return null;
+}
 
 interface AdminUserRecord {
   uid: string;
+  username?: string;
   email: string;
   name?: string;
   role: AdminRole;
   isActive: boolean;
+  mustChangePassword?: boolean;
+  passwordChangedAt?: any;
   createdAt?: any;
 }
 
@@ -121,11 +196,20 @@ export const AdminApp: React.FC = () => {
   const [adminRecord, setAdminRecord] = useState<AdminUserRecord | null>(null);
 
   // Login Form
-  const [adminEmail, setAdminEmail] = useState('');
+  const [adminIdentifier, setAdminIdentifier] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authInfo, setAuthInfo] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Mandatory First-Login Password Change Gate
+  const [currentTempPassword, setCurrentTempPassword] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
+  const [showChangePasswords, setShowChangePasswords] = useState(false);
+  const [passwordChangeError, setPasswordChangeError] = useState<string | null>(null);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   // Navigation
   const [activeTab, setActiveTab] = useState<
@@ -158,8 +242,20 @@ export const AdminApp: React.FC = () => {
 
   // Add/Manage Admin Role Form (Super Admin only)
   const [newAdminUid, setNewAdminUid] = useState('');
+  const [newAdminUsername, setNewAdminUsername] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<AdminRole>('support_admin');
+
+  const clearSensitiveDashboardState = () => {
+    setUsersList([]);
+    setShopsList([]);
+    setAuditLogs([]);
+    setCatalogueManifest([]);
+    setAdminUsersList([]);
+    setActionFeedback(null);
+    setDataNotice(null);
+    setActiveTab('dashboard');
+  };
 
   const logAdminAction = async (
     actor: AdminUserRecord,
@@ -184,7 +280,17 @@ export const AdminApp: React.FC = () => {
     }
   };
 
+  /**
+   * Server-verified Admin authorization check.
+   * Zero client-side auto-creation: initial Super Admin (`username: "owner"`) and
+   * staff roles must exist in Firestore `/admin_users/{uid}` via trusted server provisioning
+   * or existing Super Admin delegation.
+   */
   const verifyAdminAuthorization = async (user: FirebaseUser): Promise<AdminUserRecord | null> => {
+    if (!user.emailVerified) {
+      return null;
+    }
+
     const adminRef = doc(db, 'admin_users', user.uid);
     try {
       const snap = await getDocFromServer(adminRef);
@@ -193,31 +299,20 @@ export const AdminApp: React.FC = () => {
         if (data?.isActive === true && ADMIN_ROLES.includes(data?.role)) {
           return {
             uid: user.uid,
+            username:
+              typeof data.username === 'string' && data.username.trim()
+                ? data.username.trim().toLowerCase()
+                : data.role === 'superadmin'
+                ? SUPER_ADMIN_USERNAME
+                : undefined,
             email: data.email || user.email || '',
             name: data.name || user.displayName || 'Admin',
             role: data.role as AdminRole,
             isActive: true,
+            mustChangePassword: Boolean(data.mustChangePassword),
+            passwordChangedAt: data.passwordChangedAt,
           };
         }
-      }
-
-      // Bootstrap verified owner record cleanly if logging in for first time
-      if (
-        user.email?.toLowerCase() === BOOTSTRAP_OWNER_EMAIL &&
-        user.emailVerified === true
-      ) {
-        const bootstrapDoc: AdminUserRecord = {
-          uid: user.uid,
-          email: user.email,
-          name: user.displayName || 'Platform Owner',
-          role: 'superadmin',
-          isActive: true,
-        };
-        await setDoc(adminRef, {
-          ...bootstrapDoc,
-          createdAt: serverTimestamp(),
-        });
-        return bootstrapDoc;
       }
 
       return null;
@@ -322,6 +417,7 @@ export const AdminApp: React.FC = () => {
       if (!user) {
         setFbUser(null);
         setAdminRecord(null);
+        clearSensitiveDashboardState();
         setAuthReady(true);
         return;
       }
@@ -329,11 +425,18 @@ export const AdminApp: React.FC = () => {
         const verified = await verifyAdminAuthorization(user);
         if (!verified) {
           setAuthError(
-            `Access Denied (403): ${user.email || user.uid} is not authorized in /admin_users.`
+            `Access Denied (403): ${user.email || user.uid} is not provisioned as an active Admin in /admin_users.`
           );
           await signOut(auth);
           setFbUser(null);
           setAdminRecord(null);
+          clearSensitiveDashboardState();
+        } else if (verified.mustChangePassword) {
+          // Block dashboard data fetch until initial password is changed
+          clearSensitiveDashboardState();
+          setFbUser(user);
+          setAdminRecord(verified);
+          setAuthError(null);
         } else {
           setFbUser(user);
           setAdminRecord(verified);
@@ -353,20 +456,43 @@ export const AdminApp: React.FC = () => {
     e.preventDefault();
     setAuthError(null);
     setAuthInfo(null);
+
+    const resolved = resolveAdminLoginEmail(adminIdentifier);
+    if (!resolved.email) {
+      setAuthError(resolved.error || 'Enter a valid admin username or email.');
+      return;
+    }
+
     setIsLoading(true);
     try {
-      const cred = await signInWithEmailAndPassword(auth, adminEmail.trim(), adminPassword);
+      const cred = await signInWithEmailAndPassword(auth, resolved.email, adminPassword);
       const verified = await verifyAdminAuthorization(cred.user);
       if (!verified) {
         await signOut(auth);
         setAuthError(
-          'Access Denied (403): This Firebase account does not have an active role in Firestore /admin_users.'
+          'Access Denied (403): This Firebase account is not provisioned in /admin_users or email is not verified.'
         );
         return;
       }
+      setAdminPassword('');
+      setFbUser(cred.user);
       setAdminRecord(verified);
-      await logAdminAction(verified, 'ADMIN_LOGIN', `Authenticated via Email (${verified.role})`);
-      await loadLiveAdminData(verified);
+
+      if (verified.mustChangePassword) {
+        clearSensitiveDashboardState();
+        await logAdminAction(
+          verified,
+          'ADMIN_TEMP_LOGIN_PENDING_PWD_CHANGE',
+          `Authenticated with temporary password (username=${verified.username || 'staff'})`
+        );
+      } else {
+        await logAdminAction(
+          verified,
+          'ADMIN_LOGIN',
+          `Authenticated via Credentials (${verified.role})`
+        );
+        await loadLiveAdminData(verified);
+      }
     } catch (err: any) {
       setAuthError(mapFirebaseAuthError(err));
     } finally {
@@ -380,18 +506,24 @@ export const AdminApp: React.FC = () => {
     setIsLoading(true);
     try {
       const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, provider);
       const verified = await verifyAdminAuthorization(cred.user);
       if (!verified) {
         await signOut(auth);
         setAuthError(
-          `Access Denied (403): ${cred.user.email} is not registered as an Admin in Firestore /admin_users.`
+          `Access Denied (403): ${cred.user.email} is not provisioned as an Admin in Firestore /admin_users.`
         );
         return;
       }
+      setFbUser(cred.user);
       setAdminRecord(verified);
-      await logAdminAction(verified, 'ADMIN_LOGIN', `Authenticated via Google (${verified.role})`);
-      await loadLiveAdminData(verified);
+      if (verified.mustChangePassword) {
+        clearSensitiveDashboardState();
+      } else {
+        await logAdminAction(verified, 'ADMIN_LOGIN', `Authenticated via Google (${verified.role})`);
+        await loadLiveAdminData(verified);
+      }
     } catch (err: any) {
       setAuthError(mapFirebaseAuthError(err));
     } finally {
@@ -399,23 +531,105 @@ export const AdminApp: React.FC = () => {
     }
   };
 
+  const handleMandatoryPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordChangeError(null);
+
+    if (!fbUser || !adminRecord || !auth.currentUser) {
+      setPasswordChangeError('Active Firebase session expired. Please sign in again.');
+      return;
+    }
+
+    const usesPasswordProvider = auth.currentUser.providerData.some(
+      p => p.providerId === 'password'
+    );
+    if (usesPasswordProvider && !currentTempPassword) {
+      setPasswordChangeError('Enter your current temporary password.');
+      return;
+    }
+
+    const policyError = validateStrongAdminPassword(newAdminPassword, currentTempPassword);
+    if (policyError) {
+      setPasswordChangeError(policyError);
+      return;
+    }
+
+    if (newAdminPassword !== confirmAdminPassword) {
+      setPasswordChangeError('New password and confirmation password do not match.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      // Fresh re-authentication required before updating Firebase Auth password
+      if (usesPasswordProvider && auth.currentUser.email) {
+        const credential = EmailAuthProvider.credential(
+          auth.currentUser.email,
+          currentTempPassword
+        );
+        await reauthenticateWithCredential(auth.currentUser, credential);
+      } else {
+        await reauthenticateWithPopup(auth.currentUser, new GoogleAuthProvider());
+      }
+
+      // 1. Update password inside Firebase Auth (never stored in Firestore)
+      await updatePassword(auth.currentUser, newAdminPassword);
+
+      // 2. Flip ONLY metadata flags in Firestore /admin_users/{uid}
+      await updateDoc(doc(db, 'admin_users', fbUser.uid), {
+        mustChangePassword: false,
+        passwordChangedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const unlockedAdmin: AdminUserRecord = {
+        ...adminRecord,
+        mustChangePassword: false,
+      };
+
+      await logAdminAction(
+        unlockedAdmin,
+        'ADMIN_INITIAL_PASSWORD_CHANGED',
+        `Mandatory first-login password change completed for username=${unlockedAdmin.username || unlockedAdmin.email}`
+      );
+
+      // Scrub sensitive form memory immediately
+      setCurrentTempPassword('');
+      setNewAdminPassword('');
+      setConfirmAdminPassword('');
+      setPasswordChangeError(null);
+      setAdminRecord(unlockedAdmin);
+
+      await loadLiveAdminData(unlockedAdmin);
+    } catch (err: any) {
+      setPasswordChangeError(mapFirebaseAuthError(err));
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
+
   const handleAdminPasswordReset = async () => {
     setAuthError(null);
     setAuthInfo(null);
-    if (!adminEmail.includes('@')) {
-      setAuthError('Enter your Admin email above to receive a password reset link.');
+    const resolved = resolveAdminLoginEmail(adminIdentifier);
+    if (!resolved.email) {
+      setAuthError(
+        resolved.error || 'Enter "owner" or your Admin email above to receive a password reset link.'
+      );
       return;
     }
     try {
-      await sendPasswordResetEmail(auth, adminEmail.trim());
-      setAuthInfo(`Password reset email sent to ${adminEmail.trim()}.`);
+      await sendPasswordResetEmail(auth, resolved.email);
+      setAuthInfo(
+        `Password reset email sent to ${resolved.email}. Check your inbox and spam folder.`
+      );
     } catch (err: any) {
       setAuthError(mapFirebaseAuthError(err));
     }
   };
 
   const handleLogout = async () => {
-    if (adminRecord) {
+    if (adminRecord && !adminRecord.mustChangePassword) {
       try {
         await logAdminAction(adminRecord, 'ADMIN_LOGOUT', 'Signed out of Admin Console');
       } catch {
@@ -426,6 +640,11 @@ export const AdminApp: React.FC = () => {
     setAdminRecord(null);
     setFbUser(null);
     setAdminPassword('');
+    setCurrentTempPassword('');
+    setNewAdminPassword('');
+    setConfirmAdminPassword('');
+    setPasswordChangeError(null);
+    clearSensitiveDashboardState();
   };
 
   const canManageFinance =
@@ -559,23 +778,49 @@ export const AdminApp: React.FC = () => {
       return;
     }
     const uid = newAdminUid.trim();
+    const username = newAdminUsername.trim().toLowerCase();
     const email = newAdminEmail.trim().toLowerCase();
     if (!uid || !email.includes('@')) {
       setActionFeedback({ type: 'err', text: 'Valid Firebase UID and email are required.' });
       return;
     }
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
+      setActionFeedback({
+        type: 'err',
+        text: 'Username must be 3-32 lowercase characters (a-z, 0-9, underscore).',
+      });
+      return;
+    }
+    const existingWithUsername = adminUsersList.find(
+      a => a.username?.toLowerCase() === username && a.uid !== uid
+    );
+    if (username === SUPER_ADMIN_USERNAME || existingWithUsername) {
+      setActionFeedback({
+        type: 'err',
+        text: `Username "${username}" is reserved or already assigned to another admin account.`,
+      });
+      return;
+    }
     try {
       await setDoc(doc(db, 'admin_users', uid), {
         uid,
+        username,
         email,
         role: newAdminRole,
         isActive: true,
+        mustChangePassword: true,
         grantedBy: adminRecord.uid,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
-      await logAdminAction(adminRecord, 'ADMIN_ROLE_GRANTED', `Assigned ${newAdminRole} to ${email} (${uid})`);
-      setActionFeedback({ type: 'ok', text: `Granted ${newAdminRole} to ${email}.` });
+      await logAdminAction(
+        adminRecord,
+        'ADMIN_ROLE_GRANTED',
+        `Assigned ${newAdminRole} to ${username} (${email} / ${uid})`
+      );
+      setActionFeedback({ type: 'ok', text: `Granted ${newAdminRole} to ${username} (${email}).` });
       setNewAdminUid('');
+      setNewAdminUsername('');
       setNewAdminEmail('');
       await loadLiveAdminData(adminRecord);
     } catch (err: any) {
@@ -615,8 +860,30 @@ export const AdminApp: React.FC = () => {
     );
   }
 
-  // AUTH GATE — Zero client whitelist, requires real Firebase Auth + /admin_users verification
+  // ORIGIN GATE — Allow https://khataeasy-admin.pages.dev (+ previews & preserved admin.bsmofficial.in)
+  if (!isAuthorizedAdminOrigin()) {
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900 rounded-3xl p-6 sm:p-8 border border-rose-800 shadow-2xl space-y-4 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <h1 className="text-xl font-black text-white">Unauthorized Admin Origin</h1>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Origin <span className="font-mono text-rose-300">{currentOrigin}</span> is not in the
+            allowed Admin origins list. Access the console via{' '}
+            <span className="font-mono text-purple-300">https://khataeasy-admin.pages.dev</span>.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // AUTH GATE 1 — Zero client whitelist, zero public registration
   if (!fbUser || !adminRecord) {
+    const activeHost =
+      typeof window !== 'undefined' ? window.location.hostname : 'khataeasy-admin.pages.dev';
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-2xl space-y-5">
@@ -626,8 +893,8 @@ export const AdminApp: React.FC = () => {
             </div>
             <h1 className="text-xl font-black text-white tracking-tight">KhataEasy Admin Console</h1>
             <p className="text-xs text-slate-400">
-              Restricted to verified platform operators on{' '}
-              <span className="font-mono text-purple-400">admin.bsmofficial.in</span>. Public registration is disabled.
+              Restricted to server-provisioned operators on{' '}
+              <span className="font-mono text-purple-400">{activeHost}</span>. Public registration is disabled.
             </p>
           </div>
 
@@ -645,33 +912,15 @@ export const AdminApp: React.FC = () => {
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={handleAdminGoogleLogin}
-            className="w-full py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
-          >
-            <ShieldCheck className="w-4 h-4 text-purple-700" />
-            <span>Sign In with Authorized Google Account</span>
-          </button>
-
-          <div className="relative py-1">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-800" />
-            </div>
-            <div className="relative flex justify-center text-[10px] uppercase font-bold">
-              <span className="bg-slate-900 px-2 text-slate-500">Or Admin Email</span>
-            </div>
-          </div>
-
           <form onSubmit={handleAdminEmailLogin} className="space-y-3.5 text-xs">
             <div>
-              <label className="block font-bold text-slate-300 mb-1">Admin Email</label>
+              <label className="block font-bold text-slate-300 mb-1">Admin Username or Email</label>
               <input
-                type="email"
-                value={adminEmail}
-                onChange={e => setAdminEmail(e.target.value)}
-                placeholder="operator@bsmofficial.in"
+                type="text"
+                autoComplete="username"
+                value={adminIdentifier}
+                onChange={e => setAdminIdentifier(e.target.value)}
+                placeholder="owner (or operator@bsmofficial.in)"
                 required
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-rose-500"
               />
@@ -686,17 +935,28 @@ export const AdminApp: React.FC = () => {
                   className="text-[11px] font-bold text-purple-400 hover:underline flex items-center gap-1"
                 >
                   <KeyRound className="w-3 h-3" />
-                  <span>Reset</span>
+                  <span>Reset Password</span>
                 </button>
               </div>
-              <input
-                type="password"
-                value={adminPassword}
-                onChange={e => setAdminPassword(e.target.value)}
-                placeholder="••••••••••••"
-                required
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-rose-500"
-              />
+              <div className="relative">
+                <input
+                  type={showLoginPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={adminPassword}
+                  onChange={e => setAdminPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  required
+                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-rose-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword(v => !v)}
+                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                >
+                  {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button
@@ -705,14 +965,171 @@ export const AdminApp: React.FC = () => {
               className="w-full py-3 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white font-bold text-xs shadow-lg shadow-rose-900/30 transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               <Lock className="w-4 h-4" />
-              <span>{isLoading ? 'Verifying with Firebase...' : 'Sign In with Email'}</span>
+              <span>{isLoading ? 'Verifying with Firebase...' : 'Sign In to Admin Console'}</span>
             </button>
           </form>
 
+          <div className="relative py-1">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-slate-800" />
+            </div>
+            <div className="relative flex justify-center text-[10px] uppercase font-bold">
+              <span className="bg-slate-900 px-2 text-slate-500">Or Provisioned Google SSO</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={handleAdminGoogleLogin}
+            className="w-full py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-2"
+          >
+            <ShieldCheck className="w-4 h-4 text-purple-400" />
+            <span>Sign In with Provisioned Google Account</span>
+          </button>
+
           <div className="pt-3 border-t border-slate-800 text-[10px] text-slate-500 text-center space-y-1">
             <div>Firebase Project: {firebaseMetadata.projectId}</div>
-            <div>Server verification via /admin_users + Firestore Security Rules</div>
+            <div>Server-side provisioning required · Zero public signup</div>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // AUTH GATE 2 — Mandatory First-Login Password Change Screen
+  // Admin Dashboard and all sensitive Firestore reads remain completely blocked until completed.
+  if (adminRecord.mustChangePassword) {
+    const usesPasswordProvider = auth.currentUser?.providerData?.some(
+      p => p.providerId === 'password'
+    );
+    const checks = [
+      { label: 'At least 12 characters', ok: newAdminPassword.length >= 12 },
+      { label: 'Uppercase & lowercase letters (A-Z, a-z)', ok: /[A-Z]/.test(newAdminPassword) && /[a-z]/.test(newAdminPassword) },
+      { label: 'At least 1 number (0-9)', ok: /[0-9]/.test(newAdminPassword) },
+      { label: 'At least 1 special character (!@#$...)', ok: /[^A-Za-z0-9]/.test(newAdminPassword) },
+      { label: 'Different from temporary password', ok: Boolean(newAdminPassword) && newAdminPassword !== currentTempPassword },
+      { label: 'Confirmation matches', ok: Boolean(newAdminPassword) && newAdminPassword === confirmAdminPassword },
+    ];
+
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900 rounded-3xl p-6 sm:p-8 border border-amber-700/60 shadow-2xl space-y-5">
+          <div className="text-center space-y-2">
+            <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center mx-auto">
+              <KeyRound className="w-7 h-7" />
+            </div>
+            <h1 className="text-xl font-black text-white tracking-tight">
+              Mandatory Password Change
+            </h1>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Signed in as{' '}
+              <span className="font-mono text-amber-300 font-bold">
+                {adminRecord.username || adminRecord.email}
+              </span>{' '}
+              (<span className="uppercase font-bold text-rose-300">{adminRecord.role}</span>).
+              <br />
+              Admin Dashboard &amp; sensitive controls are blocked until you replace your temporary password.
+            </p>
+          </div>
+
+          {passwordChangeError && (
+            <div className="p-3.5 rounded-2xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+              <span>{passwordChangeError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleMandatoryPasswordChange} className="space-y-3.5 text-xs">
+            {usesPasswordProvider && (
+              <div>
+                <label className="block font-bold text-slate-300 mb-1">
+                  Current Temporary Password
+                </label>
+                <input
+                  type={showChangePasswords ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={currentTempPassword}
+                  onChange={e => setCurrentTempPassword(e.target.value)}
+                  placeholder="Enter one-time temporary password"
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-bold text-slate-300">New Strong Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowChangePasswords(v => !v)}
+                  className="text-[11px] font-bold text-slate-400 hover:text-white flex items-center gap-1"
+                >
+                  {showChangePasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showChangePasswords ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              <input
+                type={showChangePasswords ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={newAdminPassword}
+                onChange={e => setNewAdminPassword(e.target.value)}
+                placeholder="Min 12 characters with mixed types"
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-300 mb-1">Confirm New Password</label>
+              <input
+                type={showChangePasswords ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={confirmAdminPassword}
+                onChange={e => setConfirmAdminPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+              {checks.map(item => (
+                <div
+                  key={item.label}
+                  className={`flex items-center gap-2 text-[11px] ${
+                    item.ok ? 'text-emerald-400' : 'text-slate-400'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isChangingPassword}
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-slate-950 font-black text-xs shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>
+                {isChangingPassword
+                  ? 'Updating Password in Firebase Auth...'
+                  : 'Save New Password & Unlock Console'}
+              </span>
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 font-bold text-xs flex items-center justify-center gap-2"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
         </div>
       </div>
     );
@@ -761,7 +1178,7 @@ export const AdminApp: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-400 font-mono">
-              admin.bsmofficial.in · Project: {firebaseMetadata.projectId}
+              {typeof window !== 'undefined' ? window.location.hostname : 'khataeasy-admin.pages.dev'} · Project: {firebaseMetadata.projectId}
             </p>
           </div>
         </div>
@@ -776,7 +1193,10 @@ export const AdminApp: React.FC = () => {
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingData ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Refresh Live Data</span>
           </button>
-          <span className="text-xs text-slate-400 hidden md:inline">{adminRecord.email}</span>
+          <span className="text-xs text-slate-400 hidden md:inline font-mono">
+            {adminRecord.username ? `@${adminRecord.username} · ` : ''}
+            {adminRecord.email}
+          </span>
           <button
             type="button"
             onClick={handleLogout}
@@ -1199,13 +1619,21 @@ export const AdminApp: React.FC = () => {
               <p className="text-slate-400">
                 User must first exist in Firebase Authentication. Paste their Firebase Auth UID and select their RBAC role.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <input
                   type="text"
                   required
                   value={newAdminUid}
                   onChange={e => setNewAdminUid(e.target.value)}
                   placeholder="Firebase Auth UID"
+                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono"
+                />
+                <input
+                  type="text"
+                  required
+                  value={newAdminUsername}
+                  onChange={e => setNewAdminUsername(e.target.value)}
+                  placeholder="unique_username"
                   className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono"
                 />
                 <input
@@ -1245,7 +1673,17 @@ export const AdminApp: React.FC = () => {
                   className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
                 >
                   <div>
-                    <div className="font-bold text-white">{a.email}</div>
+                    <div className="font-bold text-white flex items-center gap-2">
+                      {a.username && (
+                        <span className="font-mono text-purple-300">@{a.username}</span>
+                      )}
+                      <span>{a.email}</span>
+                      {a.mustChangePassword && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700">
+                          Temp Password Pending
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[10px] font-mono text-slate-400">
                       UID: {a.uid} · Role: {a.role}
                     </div>

@@ -11,3 +11,6 @@ coverage/
 *.keystore
 *.jks
 *serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+
