@@ -55,7 +55,7 @@ Standard `npm run build` (`vite build`) always produces both `dist/index.html` a
 - **What this build does**:
   - Compiles both `dist/index.html` and `dist/admin.html`.
   - Promotes `admin.html` to `dist-cf-admin/index.html` so `https://khataeasy-admin.pages.dev/` loads the Admin Console directly at root `/`.
-  - Applies `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` on HTML, and `Cross-Origin-Opener-Policy: same-origin-allow-popups` for Firebase Google Sign-In.
+  - Applies `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` on HTML, and strict security headers for Email/Password Admin authentication.
 
 ---
 
@@ -79,13 +79,14 @@ Standard `npm run build` (`vite build`) always produces both `dist/index.html` a
 - Do **NOT** store Firebase service account JSON files, private keys, or Android `.keystore` files in the GitHub repository or Cloudflare Pages environment variables.
 - **Required Firebase Console Settings (Owner Action)**:
   1. **Firebase Console → Authentication → Settings → Authorized domains**: Ensure ALL of these are present:
-     - `khataeasy-admin.pages.dev` *(Required for Admin login & Google Sign-In)*
+     - `khataeasy-admin.pages.dev` *(Required for Admin Console)*
      - `khataeasy-app.pages.dev` *(if using Pages URL for main app)*
      - `bsmofficial.in` *(preserved)*
      - `admin.bsmofficial.in` *(preserved for future cutover)*
      - `substantial-access-dsmzh.firebaseapp.com` *(default Firebase authDomain)*
   2. **Firebase Console → Authentication → Sign-in method**:
-     - Confirm **Google** is enabled and verify **Email/Password** & **Phone** providers are enabled before testing those flows.
+     - Enable **Email/Password** (required for Admin Console & One-Time Owner Setup).
+     - Confirm **Google** & **Phone** providers for Main Consumer App.
   3. **Firestore Rules**: `firestore.rules` is identity/RBAC-gated (zero domain restriction); deploy only when you explicitly approve deployment.
 
 ---
