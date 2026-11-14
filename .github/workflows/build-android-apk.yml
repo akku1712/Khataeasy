@@ -49,42 +49,50 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      # Step 5: Install npm dependencies using the existing lockfile
+      # Step 5: Set up Gradle cache & wrapper validation
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Step 6: Install npm dependencies using the synchronized lockfile
       - name: Install npm dependencies using the existing lockfile
         run: npm ci --legacy-peer-deps
 
-      # Step 6: Build React production application
+      # Step 7: TypeScript check & Build React production application
+      - name: TypeScript check
+        run: npm run lint
+
       - name: Build React production application
         run: npm run build
 
-      # Step 7: Run Capacitor Android sync
+      # Step 8: Run Capacitor Android sync
       - name: Run Capacitor Android sync
         run: npx cap sync android
 
-      # Step 8: Build APK using Gradle assembleDebug
+      # Step 9: Build APK using Gradle assembleDebug
       - name: Build APK using Gradle assembleDebug
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      # Step 9: Verify APK exists
+      # Step 10: Verify APK exists
       - name: Verify APK exists
         run: |
-          if [ -f "android/app/build/outputs/apk/debug/app-debug.apk" ]; then
-            echo "SUCCESS: app-debug.apk successfully generated!"
-            ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+          APK_FILE=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [ -n "$APK_FILE" ] && [ -f "$APK_FILE" ]; then
+            echo "SUCCESS: Debug APK successfully generated at $APK_FILE!"
+            ls -lh "$APK_FILE"
           else
             echo "ERROR: app-debug.apk was not found in expected directory"
             find android/app/build -name "*.apk" || true
             exit 1
           fi
 
-      # Step 10: Upload APK as a GitHub Actions artifact
+      # Step 11: Upload APK as a GitHub Actions artifact
       - name: Upload APK as a GitHub Actions artifact
         uses: actions/upload-artifact@v4
         with:
           name: khataeasy-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14

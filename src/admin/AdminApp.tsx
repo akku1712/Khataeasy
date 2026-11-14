@@ -151,6 +151,12 @@ interface AdminUserRecord {
   createdAt?: any;
 }
 
+interface AdminVerificationResult {
+  record: AdminUserRecord | null;
+  denialReason?: string;
+  needsRulesDeployment?: boolean;
+}
+
 interface FirestoreUserDoc {
   id: string;
   name?: string;
@@ -209,7 +215,7 @@ export const AdminApp: React.FC = () => {
 
   // Auth race guards
   const isHandlingAuthFlowRef = useRef(false);
-  const inflightVerifyRef = useRef<Map<string, Promise<AdminUserRecord | null>>>(new Map());
+  const inflightVerifyRef = useRef<Map<string, Promise<AdminVerificationResult>>>(new Map());
 
   // Mandatory First-Login Password Change Gate
   const [currentTempPassword, setCurrentTempPassword] = useState('');
@@ -296,13 +302,23 @@ export const AdminApp: React.FC = () => {
    *   (`akashraj8434@gmail.com`) and enforced server-side by firestore.rules `isVerifiedBootstrapOwner()`,
    *   always initializing `mustChangePassword: true` for mandatory first-login password confirmation.
    */
-  const verifyAdminAuthorization = (user: FirebaseUser): Promise<AdminUserRecord | null> => {
+  const verifyAdminAuthorization = (user: FirebaseUser): Promise<AdminVerificationResult> => {
     const existingPromise = inflightVerifyRef.current.get(user.uid);
     if (existingPromise) return existingPromise;
 
-    const run = (async (): Promise<AdminUserRecord | null> => {
+    const run = (async (): Promise<AdminVerificationResult> => {
       if (!user.emailVerified) {
-        return null;
+        return {
+          record: null,
+          denialReason: `Email verification pending for ${user.email || user.uid}. Click the verification link first.`,
+        };
+      }
+
+      // Force a fresh Firebase Auth ID token so Firestore rules observe email_verified == true
+      try {
+        await user.getIdToken(true);
+      } catch {
+        // Proceed with current token if offline refresh fails transiently
       }
 
       const adminRef = doc(db, 'admin_users', user.uid);
@@ -312,22 +328,30 @@ export const AdminApp: React.FC = () => {
           const data = snap.data() as any;
           if (data?.isActive === true && ADMIN_ROLES.includes(data?.role)) {
             return {
-              uid: user.uid,
-              username:
-                typeof data.username === 'string' && data.username.trim()
-                  ? data.username.trim().toLowerCase()
-                  : data.role === 'superadmin'
-                  ? SUPER_ADMIN_USERNAME
-                  : undefined,
-              email: data.email || user.email || '',
-              name: data.name || user.displayName || 'Admin',
-              role: data.role as AdminRole,
-              isActive: true,
-              mustChangePassword: Boolean(data.mustChangePassword),
-              passwordChangedAt: data.passwordChangedAt,
+              record: {
+                uid: user.uid,
+                username:
+                  typeof data.username === 'string' && data.username.trim()
+                    ? data.username.trim().toLowerCase()
+                    : data.role === 'superadmin'
+                    ? SUPER_ADMIN_USERNAME
+                    : undefined,
+                email: data.email || user.email || '',
+                name: data.name || user.displayName || 'Admin',
+                role: data.role as AdminRole,
+                isActive: true,
+                mustChangePassword: Boolean(data.mustChangePassword),
+                passwordChangedAt: data.passwordChangedAt,
+              },
             };
           }
-          return null;
+          return {
+            record: null,
+            denialReason:
+              data?.isActive === false
+                ? `Access Denied (403): Admin account (${user.email || user.uid}) is deactivated.`
+                : `Access Denied (403): Invalid admin role metadata for ${user.email || user.uid}.`,
+          };
         }
 
         // One-time verified owner bootstrap (enforced server-side by firestore.rules isVerifiedBootstrapOwner)
@@ -347,13 +371,27 @@ export const AdminApp: React.FC = () => {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          return metadataRecord;
+          return { record: metadataRecord };
         }
 
-        return null;
+        return {
+          record: null,
+          denialReason: `Access Denied (403): ${user.email || user.uid} is not authorized in /admin_users.`,
+        };
       } catch (err: any) {
         if (err?.code === 'permission-denied') {
-          return null;
+          if (user.email?.toLowerCase() === AUTHORIZED_OWNER_EMAIL && user.emailVerified === true) {
+            return {
+              record: null,
+              needsRulesDeployment: true,
+              denialReason:
+                `Access Denied (403) from Firestore Security Rules on /admin_users/${user.uid}. Verified owner ${AUTHORIZED_OWNER_EMAIL} authenticated, so ensure the updated firestore.rules are deployed to Firestore database "${firebaseMetadata.databaseId}".`,
+            };
+          }
+          return {
+            record: null,
+            denialReason: `Access Denied (403): ${user.email || user.uid} is not authorized in /admin_users.`,
+          };
         }
         throw err;
       } finally {
@@ -466,6 +504,7 @@ export const AdminApp: React.FC = () => {
         return;
       }
       try {
+        await user.reload();
         if (!user.emailVerified) {
           setNeedsEmailVerification(user.email?.toLowerCase() === AUTHORIZED_OWNER_EMAIL);
           setAuthError(
@@ -478,10 +517,12 @@ export const AdminApp: React.FC = () => {
           return;
         }
 
-        const verified = await verifyAdminAuthorization(user);
+        const verifyRes = await verifyAdminAuthorization(user);
+        const verified = verifyRes.record;
         if (!verified) {
           setAuthError(
-            `Access Denied (403): ${user.email || user.uid} is not authorized in /admin_users.`
+            verifyRes.denialReason ||
+              `Access Denied (403): ${user.email || user.uid} is not authorized in /admin_users.`
           );
           await signOut(auth);
           setFbUser(null);
@@ -526,7 +567,7 @@ export const AdminApp: React.FC = () => {
     isHandlingAuthFlowRef.current = true;
     try {
       const cred = await signInWithEmailAndPassword(auth, resolved.email, adminPassword);
-      // Force fresh emailVerified check in case owner just clicked Gmail verification link
+      // Force fresh emailVerified check & ID token refresh in case owner just clicked Gmail verification link
       await cred.user.reload();
 
       if (!cred.user.emailVerified) {
@@ -538,11 +579,13 @@ export const AdminApp: React.FC = () => {
         return;
       }
 
-      const verified = await verifyAdminAuthorization(cred.user);
+      const verifyRes = await verifyAdminAuthorization(cred.user);
+      const verified = verifyRes.record;
       if (!verified) {
         await signOut(auth);
         setAuthError(
-          'Access Denied (403): This Firebase account is not an active Admin in Firestore /admin_users.'
+          verifyRes.denialReason ||
+            'Access Denied (403): This Firebase account is not an active Admin in Firestore /admin_users.'
         );
         return;
       }
@@ -553,17 +596,25 @@ export const AdminApp: React.FC = () => {
 
       if (verified.mustChangePassword) {
         clearSensitiveDashboardState();
-        await logAdminAction(
-          verified,
-          'ADMIN_FIRST_LOGIN_PENDING_PWD_CHANGE',
-          `First verified login requires mandatory password change (${verified.email})`
-        );
+        try {
+          await logAdminAction(
+            verified,
+            'ADMIN_FIRST_LOGIN_PENDING_PWD_CHANGE',
+            `First verified login requires mandatory password change (${verified.email})`
+          );
+        } catch (auditErr) {
+          console.warn('[AdminApp] Non-fatal audit write warning:', auditErr);
+        }
       } else {
-        await logAdminAction(
-          verified,
-          'ADMIN_LOGIN',
-          `Authenticated via Email/Password (${verified.role})`
-        );
+        try {
+          await logAdminAction(
+            verified,
+            'ADMIN_LOGIN',
+            `Authenticated via Email/Password (${verified.role})`
+          );
+        } catch (auditErr) {
+          console.warn('[AdminApp] Non-fatal audit write warning:', auditErr);
+        }
         await loadLiveAdminData(verified);
       }
     } catch (err: any) {
@@ -711,11 +762,15 @@ export const AdminApp: React.FC = () => {
         mustChangePassword: false,
       };
 
-      await logAdminAction(
-        unlockedAdmin,
-        'ADMIN_INITIAL_PASSWORD_CHANGED',
-        `Mandatory first-login password change completed for ${unlockedAdmin.email}`
-      );
+      try {
+        await logAdminAction(
+          unlockedAdmin,
+          'ADMIN_INITIAL_PASSWORD_CHANGED',
+          `Mandatory first-login password change completed for ${unlockedAdmin.email}`
+        );
+      } catch (auditErr) {
+        console.warn('[AdminApp] Non-fatal audit write warning:', auditErr);
+      }
 
       // Scrub sensitive password state immediately
       setCurrentTempPassword('');
@@ -926,7 +981,17 @@ export const AdminApp: React.FC = () => {
       return;
     }
     try {
-      await setDoc(doc(db, 'admin_users', uid), {
+      const targetRef = doc(db, 'admin_users', uid);
+      const existingTarget = await getDocFromServer(targetRef);
+      if (existingTarget.exists()) {
+        setActionFeedback({
+          type: 'err',
+          text: `Existing admin record found for UID ${uid} (role=${existingTarget.data()?.role}). Existing users/roles cannot be overwritten.`,
+        });
+        return;
+      }
+
+      await setDoc(targetRef, {
         uid,
         username,
         email,
@@ -955,16 +1020,11 @@ export const AdminApp: React.FC = () => {
   const handleToggleAdminActive = async (target: AdminUserRecord) => {
     if (!adminRecord || !isSuperAdmin || target.uid === adminRecord.uid) return;
     try {
-      await setDoc(
-        doc(db, 'admin_users', target.uid),
-        {
-          ...target,
-          isActive: !target.isActive,
-          updatedBy: adminRecord.uid,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      await updateDoc(doc(db, 'admin_users', target.uid), {
+        isActive: !target.isActive,
+        updatedBy: adminRecord.uid,
+        updatedAt: serverTimestamp(),
+      });
       await logAdminAction(
         adminRecord,
         target.isActive ? 'ADMIN_REVOKED' : 'ADMIN_REACTIVATED',

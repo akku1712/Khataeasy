@@ -40,7 +40,9 @@ service cloud.firestore {
     }
 
     function isVerifiedBootstrapOwner() {
-      return isEmailVerified() && request.auth.token.email == 'akashraj8434@gmail.com';
+      return isEmailVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'akashraj8434@gmail.com';
     }
 
     function hasActiveAdminDoc() {
@@ -228,6 +230,29 @@ service cloud.firestore {
         && data.version is int && data.version >= 1
         && data.itemsCount is int && data.itemsCount >= 0
         && data.items is list && data.items.size() <= 100;
+    }
+
+    function isValidAdminRole(role) {
+      return role in ['superadmin', 'support_admin', 'finance_admin', 'operations_admin'];
+    }
+
+    function isValidAdminUserDoc(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'isActive', 'mustChangePassword'])
+        && data.keys().hasOnly([
+          'uid', 'username', 'email', 'name', 'role', 'isActive',
+          'mustChangePassword', 'provisionedBy', 'grantedBy', 'updatedBy',
+          'passwordChangedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9_]+$')))
+        && (!('name' in data) || (data.name is string && data.name.size() <= 100))
+        && (!('provisionedBy' in data) || (data.provisionedBy is string && data.provisionedBy.size() <= 80))
+        && (!('grantedBy' in data) || (data.grantedBy is string && data.grantedBy.size() <= 128))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && isValidAdminRole(data.role)
+        && data.isActive is bool
+        && data.mustChangePassword is bool;
     }
 
     // ==========================================
@@ -439,15 +464,35 @@ service cloud.firestore {
     match /admin_users/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
       allow list: if isSuperAdmin();
-      allow create: if isValidId(uid) && (
-        (isVerifiedBootstrapOwner() && request.auth.uid == uid && incoming().uid == uid && incoming().role == 'superadmin' && incoming().isActive == true)
-        || (isSuperAdmin() && incoming().uid == uid && incoming().role in ['superadmin', 'support_admin', 'finance_admin', 'operations_admin'] && incoming().isActive is bool)
-      );
-      allow update: if isSuperAdmin()
-        && isValidId(uid)
+      allow create: if isValidId(uid)
+        && isValidAdminUserDoc(incoming(), uid)
+        && (
+          (isVerifiedBootstrapOwner()
+            && request.auth.uid == uid
+            && incoming().email.lower() == 'akashraj8434@gmail.com'
+            && (!('username' in incoming()) || incoming().username == 'owner')
+            && incoming().role == 'superadmin'
+            && incoming().isActive == true
+            && incoming().mustChangePassword == true)
+          || (isSuperAdmin() && incoming().uid == uid)
+        );
+      allow update: if isValidId(uid)
+        && isValidAdminUserDoc(incoming(), uid)
         && incoming().uid == existing().uid
-        && incoming().role in ['superadmin', 'support_admin', 'finance_admin', 'operations_admin']
-        && incoming().isActive is bool;
+        && incoming().email == existing().email
+        && (
+          // Action 1: Active verified admin completes mandatory initial password change
+          (hasActiveAdminDoc()
+            && request.auth.uid == uid
+            && existing().mustChangePassword == true
+            && incoming().mustChangePassword == false
+            && incoming().role == existing().role
+            && incoming().isActive == existing().isActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['mustChangePassword', 'passwordChangedAt', 'updatedAt']))
+          // Action 2: Verified Super Admin toggles admin active status or updates metadata
+          || (isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'mustChangePassword', 'passwordChangedAt', 'updatedBy', 'updatedAt']))
+        );
       allow delete: if false;
     }
 
