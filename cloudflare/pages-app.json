@@ -9,11 +9,12 @@
   "buildOutputDirectory": "dist-cf-app",
   "environmentVariables": {
     "NODE_VERSION": "22",
-    "NPM_FLAGS": "--legacy-peer-deps"
+    "NPM_FLAGS": "--legacy-peer-deps",
+    "VITE_API_BASE_URL": "https://api.bsmofficial.in"
   },
   "notes": [
     "Compiles dist/index.html and dist/admin.html via Vite, then stages dist-cf-app without admin.html.",
-    "Includes _headers (with COOP same-origin-allow-popups for Firebase Google login) and SPA _redirects.",
-    "Add bsmofficial.in and www.bsmofficial.in to Firebase Console -> Authentication -> Authorized domains."
+    "Includes strict security _headers and SPA _redirects.",
+    "Connects to Cloudflare Workers API (VITE_API_BASE_URL) backed by Cloudflare D1; runs in frontend-only Preview Mode if VITE_API_BASE_URL is unset."
   ]
 }

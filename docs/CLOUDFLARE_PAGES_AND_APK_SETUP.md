@@ -51,11 +51,11 @@ Standard `npm run build` (`vite build`) always produces both `dist/index.html` a
 - **Environment Variables** (Production & Preview):
   - `NODE_VERSION` = `22`
   - `NPM_FLAGS` = `--legacy-peer-deps`
-  - Optional: `VITE_ALLOWED_ADMIN_ORIGINS` = `https://khataeasy-admin.pages.dev,https://admin.bsmofficial.in`
+  - `VITE_API_BASE_URL` = `https://khataeasy-api.<your-subdomain>.workers.dev` *(optional in preview; required in production)*
 - **What this build does**:
   - Compiles both `dist/index.html` and `dist/admin.html`.
-  - Promotes `admin.html` to `dist-cf-admin/index.html` so `https://khataeasy-admin.pages.dev/` loads the Admin Console directly at root `/`.
-  - Applies `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` on HTML, and strict security headers for Email/Password Admin authentication.
+  - Promotes `admin.html` to `dist-cf-admin/index.html` so `https://khataeasy-admin.pages.dev/` loads the Single-Owner Admin Console directly at root `/`.
+  - Applies `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` on HTML, and strict security headers.
 
 ---
 
@@ -73,21 +73,20 @@ Standard `npm run build` (`vite build`) always produces both `dist/index.html` a
 
 ---
 
-## 3. Firebase Configuration & Security Notes (Zero Secret Exposure)
+## 3. Cloudflare Workers API & D1 Database Setup (Zero Client Secrets)
 
-- Web Firebase config is read from `firebase-applet-config.json` (Project ID: `substantial-access-dsmzh`, Firestore DB: `ai-studio-bharatdigitalkha-4a86c639-0eef-4b73-9d53-703eb0eca4d3`).
-- Do **NOT** store Firebase service account JSON files, private keys, or Android `.keystore` files in the GitHub repository or Cloudflare Pages environment variables.
-- **Required Firebase Console Settings (Owner Action)**:
-  1. **Firebase Console → Authentication → Settings → Authorized domains**: Ensure ALL of these are present:
-     - `khataeasy-admin.pages.dev` *(Required for Admin Console)*
-     - `khataeasy-app.pages.dev` *(if using Pages URL for main app)*
-     - `bsmofficial.in` *(preserved)*
-     - `admin.bsmofficial.in` *(preserved for future cutover)*
-     - `substantial-access-dsmzh.firebaseapp.com` *(default Firebase authDomain)*
-  2. **Firebase Console → Authentication → Sign-in method**:
-     - Enable **Email/Password** (required for Admin Console & One-Time Owner Setup).
-     - Confirm **Google** & **Phone** providers for Main Consumer App.
-  3. **Firestore Rules**: `firestore.rules` is identity/RBAC-gated (zero domain restriction); deploy only when you explicitly approve deployment.
+- Worker entry & migrations live in `workers/api/`.
+- Never store `SESSION_SIGNING_SECRET`, `OWNER_BOOTSTRAP_SECRET`, or `RESEND_API_KEY` in Git or `VITE_*` client environment variables.
+- **Provisioning & Secret Commands**:
+  1. Create D1 database: `npx wrangler d1 create khataeasy-db` and place the returned `database_id` in `workers/api/wrangler.toml`.
+  2. Apply initial D1 schema migrations: `npm run cf:d1:migrate:remote` (or `npm run cf:d1:migrate:local` for local dev).
+  3. Set runtime secrets on the Worker:
+     - `npx wrangler secret put SESSION_SIGNING_SECRET --config workers/api/wrangler.toml`
+     - `npx wrangler secret put OWNER_BOOTSTRAP_SECRET --config workers/api/wrangler.toml`
+     - `npx wrangler secret put RESEND_API_KEY --config workers/api/wrangler.toml` *(optional for email delivery)*
+  4. Deploy API Worker: `npm run cf:worker:deploy`.
+  5. Verify health endpoint: `GET /api/health` returns `{ status: "ok", database: "cloudflare-d1" }`.
+  6. Perform controlled one-time bootstrap for the Single Application Owner (`akashraj8434@gmail.com`) via **First-Time Setup** on `khataeasy-admin.pages.dev` using your `OWNER_BOOTSTRAP_SECRET`.
 
 ---
 

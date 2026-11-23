@@ -61,7 +61,7 @@ captures/
 .externalNativeBuild
 .cxx/
 
-# Google Services (e.g. APIs or Firebase)
+# Local secret or service configuration files
 # google-services.json
 
 # Freeline

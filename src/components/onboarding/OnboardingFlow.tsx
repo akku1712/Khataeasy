@@ -4,16 +4,18 @@
  */
 
 import React, { useState } from 'react';
-import { Check, ArrowRight, Store, User, HardDriveDownload } from 'lucide-react';
+import { Check, ArrowRight, Store, User, HardDriveDownload, Sparkles } from 'lucide-react';
 import { AppMode, LanguageCode } from '../../types';
 import { SUPPORTED_LANGUAGES, getTranslation } from '../../i18n/translations';
 import { MASTER_CATEGORIES, MASTER_CATALOGUE_ITEMS } from '../../data/masterCatalogue';
+import { isBackendConfigured } from '../../services/api/cloudflareClient';
 
 interface OnboardingFlowProps {
   currentLanguage?: LanguageCode;
   initialLanguage?: LanguageCode;
   onComplete: (language: LanguageCode, mode: AppMode, selectedCategoryIds?: string[]) => void;
   onOpenAuth?: () => void;
+  onExplorePreview?: (language: LanguageCode) => void;
 }
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
@@ -21,6 +23,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   initialLanguage,
   onComplete,
   onOpenAuth,
+  onExplorePreview,
 }) => {
   const [step, setStep] = useState<'language' | 'mode' | 'catalogue'>('language');
   const [selectedLang, setSelectedLang] = useState<LanguageCode>(currentLanguage || initialLanguage || 'en');
@@ -118,8 +121,17 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             </div>
 
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-3">
-                <span className="text-[11px] text-slate-400">{t.languageSettings}</span>
+              <div className="flex items-center gap-3 flex-wrap">
+                {!isBackendConfigured() && onExplorePreview && (
+                  <button
+                    type="button"
+                    onClick={() => onExplorePreview(selectedLang)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Preview Sample Store</span>
+                  </button>
+                )}
                 {onOpenAuth && (
                   <button
                     type="button"

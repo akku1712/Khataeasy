@@ -13,10 +13,7 @@ import {
   ListTodo,
   Target,
   Calculator,
-  Mic,
   Users,
-  ChevronRight,
-  AlertCircle,
   Plus
 } from 'lucide-react';
 import {
@@ -36,7 +33,6 @@ interface PersonalDashboardProps {
   onOpenAddExpense: () => void;
   onOpenAddIncome: () => void;
   onNavigateTab: (tab: any) => void;
-  onOpenVoiceEntry: () => void;
   onMarkBillPaid: (id: string) => void;
 }
 
@@ -48,7 +44,6 @@ export const PersonalDashboard: React.FC<PersonalDashboardProps> = ({
   onOpenAddExpense,
   onOpenAddIncome,
   onNavigateTab,
-  onOpenVoiceEntry,
   onMarkBillPaid,
 }) => {
   const t = getTranslation(user.language);
@@ -81,7 +76,7 @@ export const PersonalDashboard: React.FC<PersonalDashboardProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
-      {/* Top Banner & Voice Button */}
+      {/* Top Banner & Quick Entry Shortcuts */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <span className="text-xs font-bold text-purple-700 uppercase tracking-wider">
@@ -95,16 +90,22 @@ export const PersonalDashboard: React.FC<PersonalDashboardProps> = ({
           </p>
         </div>
 
-        {/* Voice Assistant Shortcut */}
-        <button
-          onClick={onOpenVoiceEntry}
-          className="flex items-center gap-2 py-2.5 px-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all cursor-pointer"
-        >
-          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center animate-pulse">
-            <Mic className="w-3.5 h-3.5 text-white" />
-          </div>
-          <span>{t.voiceEntry8Lang}</span>
-        </button>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button
+            onClick={onOpenAddExpense}
+            className="flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-xs transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t.addExpenseBtn}</span>
+          </button>
+          <button
+            onClick={onOpenAddIncome}
+            className="flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t.addIncomeBtn}</span>
+          </button>
+        </div>
       </div>
 
       {/* Top Summary Cards */}

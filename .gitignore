@@ -8,9 +8,7 @@ coverage/
 *.log
 .env*
 !.env.example
+.dev.vars
+workers/**/.wrangler/
 *.keystore
 *.jks
-*serviceAccount*.json
-*service-account*.json
-*firebase-adminsdk*.json
-

@@ -142,7 +142,7 @@ export const PassbookBackupView: React.FC<PassbookBackupViewProps> = ({
           <p className="text-xs text-slate-300 mt-1 max-w-lg leading-relaxed">
             {user.plan === 'free' || user.isGuest
               ? 'Your financial ledgers remain 100% private and local on this device. Save regular JSON or PDF backups before switching phones.'
-              : 'Every transaction commits instantly to local SQLite first and syncs incrementally to your UID-scoped Firestore backup when online.'}
+              : 'Every transaction commits instantly to local SQLite first and syncs incrementally with idempotent protection to Cloudflare D1 when online.'}
           </p>
         </div>
 

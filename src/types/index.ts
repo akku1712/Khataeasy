@@ -17,14 +17,8 @@ export type UsageScope = 'shop' | 'personal' | 'both';
 
 export type UserRole =
   | 'owner'
-  | 'admin'
-  | 'staff'
-  | 'customer'
-  | 'supplier'
-  | 'superadmin'
-  | 'support_admin'
-  | 'finance_admin'
-  | 'operations_admin';
+  | 'shopkeeper'
+  | 'user';
 
 export type PlanType = 'free' | 'premium_monthly' | 'premium_yearly';
 
@@ -37,7 +31,7 @@ export interface UserProfile {
   phoneVerified?: boolean;
   isGuest?: boolean;
   isDemoMode?: boolean;
-  authProvider?: 'phone' | 'email' | 'google' | 'guest';
+  authProvider?: 'email' | 'guest' | 'preview';
   language: LanguageCode;
   preferredMode: AppMode;
   usageScope?: UsageScope;
@@ -48,7 +42,7 @@ export interface UserProfile {
   role: UserRole;
   plan: PlanType;
   planExpiryDate?: string;
-  hasCloudPlus: boolean; // Kept only as legacy boolean derived from paid plans (no separate Cloud Plus plan)
+  hasCloudPlus: boolean;
   acceptedTermsAt?: string;
   createdAt: string;
   updatedAt?: string;
@@ -487,7 +481,6 @@ export interface PlanConfig {
   hasAutomaticReminders: boolean;
   hasMultiDevice: boolean;
   hasGstBilling: boolean;
-  hasVoiceEntry: boolean;
   hasAds: boolean;
   hasCloudPlus: boolean;
 }

@@ -78,16 +78,13 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                 <strong>1. Local-First Data Ownership:</strong> KhataEasy stores your shop khata, supplier records, bills, inventory, and personal expense entries locally on your device. On the Free Plan, your financial ledger rows are never uploaded to cloud servers.
               </p>
               <p>
-                <strong>2. Account &amp; Authentication Information:</strong> When you register or sign in using Firebase Authentication (Mobile OTP, Email/Password, or Google), we store your User ID, display name, phone number, email, language preference, usage mode, and shop profile metadata to manage your account and single-active-device session protection.
+                <strong>2. Account &amp; Authentication Information:</strong> When you register or sign in using Email &amp; Password via Cloudflare Workers Authentication, we store your User ID, display name, phone number, email, language preference, usage mode, and shop profile metadata to manage your account and single-active-device session protection.
               </p>
               <p>
-                <strong>3. Paid Cloud Sync (₹49/month or ₹399/year):</strong> Active paid subscribers receive encrypted Firestore cloud backup strictly scoped to their authenticated UID so only the account owner can access their ledgers.
+                <strong>3. Paid Cloud Sync (₹49/month or ₹399/year):</strong> Active paid subscribers receive encrypted Cloudflare D1 cloud backup strictly scoped to their authenticated account ID so only the account owner can access their ledgers.
               </p>
               <p>
-                <strong>4. Voice Entries &amp; Privacy:</strong> Voice parsing runs using on-device speech recognition and local rule-based parsing without selling or sharing audio or business ledger data with third-party advertisers.
-              </p>
-              <p>
-                <strong>5. Export &amp; Account Control:</strong> You can export your full ledger data in JSON/PDF/CSV formats anytime from Passbook &amp; Backup, or request account deletion by contacting <span className="font-semibold">support@bsmofficial.in</span>.
+                <strong>4. Export &amp; Account Control:</strong> You can export your full ledger data in JSON/PDF/CSV formats anytime from Passbook &amp; Backup, or request account deletion by contacting <span className="font-semibold">support@bsmofficial.in</span>.
               </p>
             </>
           ) : (

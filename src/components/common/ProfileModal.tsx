@@ -20,6 +20,7 @@ import {
 import { Shop, UserProfile } from '../../types';
 import { getTranslation } from '../../i18n/translations';
 import { authService } from '../../services/auth/authService';
+import { isBackendConfigured } from '../../services/api/cloudflareClient';
 import { LegalModal } from './LegalModal';
 
 interface ProfileModalProps {
@@ -60,14 +61,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [newShopCategory, setNewShopCategory] = useState('Kirana / General Store');
   const [newShopAddress, setNewShopAddress] = useState('');
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
-  const [authActionMsg, setAuthActionMsg] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms' | null>(null);
 
   if (!isOpen) return null;
   const t = getTranslation(user.language);
 
-  const isGuest = Boolean(user.isGuest) || !authService.getCurrentFirebaseUser();
+  const isGuest = !authService.isAuthenticated();
+  const previewOnly = !isBackendConfigured();
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,26 +84,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setShowCreateShop(false);
     setNewShopName('');
     setNewShopAddress('');
-  };
-
-  const handleResendVerification = async () => {
-    try {
-      await authService.resendEmailVerification();
-      setAuthActionMsg('Verification email sent. Check your inbox.');
-    } catch (err: any) {
-      setAuthActionMsg(err?.message || 'Could not send verification email.');
-    }
-  };
-
-  const handleRefreshVerification = async () => {
-    try {
-      const status = await authService.refreshCurrentAuthUser();
-      setAuthActionMsg(
-        status.emailVerified ? 'Email verified successfully!' : 'Email still pending verification.'
-      );
-    } catch (err: any) {
-      setAuthActionMsg(err?.message || 'Unable to refresh verification status.');
-    }
   };
 
   return (
@@ -135,23 +116,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
             )}
 
-            {authActionMsg && (
-              <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs font-bold text-purple-900">
-                {authActionMsg}
-              </div>
-            )}
-
-            {/* Firebase Authentication Status Card */}
+            {/* Account & Session Status Card */}
             <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className={`w-4 h-4 ${isGuest ? 'text-amber-400' : 'text-emerald-400'}`} />
                   <span className="text-xs font-extrabold">
-                    {isGuest ? 'Guest Mode (Local-Only)' : 'Verified Firebase Account'}
+                    {isGuest
+                      ? 'Guest Mode (Local-Only)'
+                      : previewOnly
+                      ? 'Frontend Preview Account'
+                      : 'Cloudflare Verified Account'}
                   </span>
                 </div>
                 <span className="text-[10px] font-mono text-slate-400">
-                  {isGuest ? 'Unauthenticated' : `UID: ${user.id.slice(0, 8)}...`}
+                  {isGuest ? 'Unauthenticated' : `ID: ${user.id.slice(0, 8)}...`}
                 </span>
               </div>
 
@@ -199,25 +178,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       </span>
                     )}
                   </div>
-
-                  {user.email && !user.emailVerified && (
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleResendVerification}
-                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 font-bold"
-                      >
-                        Resend Verification Email
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRefreshVerification}
-                        className="px-2.5 py-1 rounded-lg bg-white/10 text-white font-bold"
-                      >
-                        Refresh Status
-                      </button>
-                    </div>
-                  )}
 
                   {!confirmLogout ? (
                     <button

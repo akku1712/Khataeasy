@@ -1,0 +1,9 @@
+# Copy to workers/api/.dev.vars for local Wrangler development (never commit .dev.vars)
+# In production, set these using: npx wrangler secret put <KEY> --config workers/api/wrangler.toml
+
+SESSION_SIGNING_SECRET="replace-with-64-char-random-hex-secret"
+OWNER_BOOTSTRAP_SECRET="replace-with-one-time-owner-bootstrap-secret"
+RESEND_API_KEY=""
+EMAIL_FROM="KhataEasy <no-reply@bsmofficial.in>"
+APP_PUBLIC_URL="https://bsmofficial.in"
+ADMIN_PUBLIC_URL="https://khataeasy-admin.pages.dev"

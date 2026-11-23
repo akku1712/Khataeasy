@@ -19,7 +19,6 @@ import {
   Target,
   Calculator,
   Users,
-  Mic,
   Repeat
 } from 'lucide-react';
 import { TabType } from './BottomTabBar';
@@ -37,7 +36,6 @@ interface MoreMenuModalProps {
   onOpenLanguage: () => void;
   onOpenPlans: () => void;
   onOpenProfile: () => void;
-  onOpenVoiceEntry?: () => void;
 }
 
 export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
@@ -51,14 +49,13 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
   onOpenLanguage,
   onOpenPlans,
   onOpenProfile,
-  onOpenVoiceEntry,
 }) => {
   if (!isOpen) return null;
   const t = getTranslation(language);
   const isShop = mode === 'shop';
 
   interface MenuItem {
-    id: TabType | 'voice';
+    id: TabType;
     label: string;
     sub: string;
     icon: React.ElementType;
@@ -127,19 +124,10 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
       icon: Users,
     },
     {
-      id: 'voice',
-      label: t.voiceEntryTitle,
-      sub: t.voiceEntrySub,
-      icon: Mic,
-      action: () => {
-        if (onOpenVoiceEntry) onOpenVoiceEntry();
-      },
-    },
-    {
       id: 'settings',
       label: t.navSettings,
       sub: t.settingsSubtitle,
-      icon: User,
+      icon: Settings,
       action: onOpenProfile,
     },
   ];
@@ -205,8 +193,8 @@ export const MoreMenuModal: React.FC<MoreMenuModalProps> = ({
                   onClose();
                   if (item.action) {
                     item.action();
-                  } else if (item.id !== 'voice') {
-                    onSelectTab(item.id as TabType);
+                  } else {
+                    onSelectTab(item.id);
                   }
                 }}
                 className="w-full p-3 rounded-2xl bg-slate-50 hover:bg-purple-50/70 border border-slate-200/80 hover:border-purple-200 flex items-center justify-between transition-colors text-left group"

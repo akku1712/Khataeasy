@@ -3,50 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase/config';
+import { apiRequest, isBackendConfigured } from '../api/cloudflareClient';
 import { authService } from '../auth/authService';
 import { dbEngine } from '../db/sqlite';
-import { SyncOperation, UserProfile } from '../../types';
+import { UserProfile } from '../../types';
 
 export interface SyncEngineStatus {
   isSyncing: boolean;
   pendingCount: number;
   lastSyncTime?: string;
   lastError?: string;
-  mode: 'local_only_guest' | 'local_only_free' | 'cloud_synced' | 'offline' | 'session_superseded' | 'error';
+  mode:
+    | 'local_only_guest'
+    | 'local_only_free'
+    | 'preview_local'
+    | 'cloud_synced'
+    | 'offline'
+    | 'session_superseded'
+    | 'error';
 }
-
-const ENTITY_COLLECTION_MAP: Record<SyncOperation['entity'], string> = {
-  customer: 'customers',
-  customerTransaction: 'customerTransactions',
-  supplier: 'suppliers',
-  supplierTransaction: 'supplierTransactions',
-  product: 'products',
-  bill: 'bills',
-  cashbook: 'cashbookEntries',
-  shopExpense: 'shopExpenses',
-  personalTx: 'personalTransactions',
-  billReminder: 'billReminders',
-  shoppingList: 'shoppingLists',
-  savingsGoal: 'savingsGoals',
-  borrowedLent: 'borrowedLentRecords',
-};
-
-const PERSONAL_ENTITIES = new Set<SyncOperation['entity']>([
-  'personalTx',
-  'billReminder',
-  'shoppingList',
-  'savingsGoal',
-  'borrowedLent',
-]);
 
 class IncrementalSyncEngine {
   private static instance: IncrementalSyncEngine;
   private isProcessing = false;
   private lastSyncTimestamp: string | null = null;
   private lastError: string | null = null;
-  private syncedShopIds = new Set<string>();
 
   private constructor() {}
 
@@ -57,41 +38,24 @@ class IncrementalSyncEngine {
     return IncrementalSyncEngine.instance;
   }
 
-  private async ensureShopSynced(shopId: string, uid: string): Promise<void> {
-    if (this.syncedShopIds.has(shopId) || shopId.startsWith('demo_')) return;
-    try {
-      const shopsRaw = localStorage.getItem('khata_shops');
-      const shops: any[] = shopsRaw ? JSON.parse(shopsRaw) : [];
-      const found = shops.find(s => s.id === shopId);
-      const shopDoc = {
-        id: shopId,
-        name: (found?.name || 'My Shop').slice(0, 100),
-        ownerId: uid,
-        category: (found?.category || 'Kirana / General Store').slice(0, 80),
-        phoneNumber: (found?.phoneNumber || '').slice(0, 20),
-        address: (found?.address || '').slice(0, 200),
-        isGstEnabled: Boolean(found?.isGstEnabled),
-        currency: 'INR',
-        createdAt: found?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      await setDoc(doc(db, 'shops', shopId), shopDoc, { merge: true });
-      this.syncedShopIds.add(shopId);
-    } catch {
-      // ignore; child rule will reject cleanly if shop creation failed
-    }
-  }
-
   /**
-   * Process Sync Queue Incrementally against Cloud Firestore.
-   * Free tier & Guest users NEVER upload financial ledgers to cloud (strictly local-first).
-   * Only authenticated active paid users sync ledgers to Firestore.
+   * Process Local SQLite Outbox Queue incrementally against Cloudflare Workers + D1.
+   * Free tier, Guest users, and AI Studio Preview Mode stay strictly local-first.
    */
   public async processQueue(user: UserProfile): Promise<SyncEngineStatus> {
     const queue = dbEngine.getPendingSyncOperations();
 
-    // 1. Guard: Guest / Unauthenticated stays local-only
-    if (user.isGuest || !auth.currentUser) {
+    if (!isBackendConfigured()) {
+      return {
+        isSyncing: false,
+        pendingCount: queue.length,
+        lastSyncTime: this.lastSyncTimestamp || undefined,
+        mode: 'preview_local',
+        lastError: 'Frontend Preview Mode: Changes are saved locally in your browser.',
+      };
+    }
+
+    if (user.isGuest || !authService.isAuthenticated()) {
       return {
         isSyncing: false,
         pendingCount: queue.length,
@@ -101,7 +65,6 @@ class IncrementalSyncEngine {
       };
     }
 
-    // 2. Guard: Free Tier is strictly local-only for ledger records
     if (user.plan === 'free') {
       return {
         isSyncing: false,
@@ -112,7 +75,6 @@ class IncrementalSyncEngine {
       };
     }
 
-    // 3. Guard: Single Active Device Policy
     const sessionCheck = authService.checkSessionValidity();
     if (!sessionCheck.isValid) {
       return {
@@ -124,14 +86,22 @@ class IncrementalSyncEngine {
       };
     }
 
-    // 4. Guard: Network connectivity
     if (!navigator.onLine) {
       return {
         isSyncing: false,
         pendingCount: queue.length,
         lastSyncTime: this.lastSyncTimestamp || undefined,
         mode: 'offline',
-        lastError: 'Device is offline. Changes remain safely queued in SQLite.',
+        lastError: 'Device is offline. Changes remain safely queued locally.',
+      };
+    }
+
+    if (queue.length === 0) {
+      return {
+        isSyncing: false,
+        pendingCount: 0,
+        lastSyncTime: this.lastSyncTimestamp || undefined,
+        mode: 'cloud_synced',
       };
     }
 
@@ -146,58 +116,32 @@ class IncrementalSyncEngine {
 
     this.isProcessing = true;
     this.lastError = null;
-    const uid = auth.currentUser.uid;
+    const token = authService.getAuthToken();
 
     try {
-      for (const op of queue) {
-        const colName = ENTITY_COLLECTION_MAP[op.entity];
-        const docId = op.data?.id;
-        if (!colName || !docId) {
+      const eligible = queue.filter(op => {
+        const id = String(op.data?.id || '');
+        const shopId = String(op.data?.shopId || '');
+        if (id.startsWith('demo_') || shopId.startsWith('demo_')) {
           dbEngine.removeSyncOperation(op.id);
-          continue;
+          return false;
         }
+        return true;
+      });
 
-        // Skip syncing temporary guest demo records
-        if (String(docId).startsWith('demo_') || String(op.data?.shopId || '').startsWith('demo_')) {
-          dbEngine.removeSyncOperation(op.id);
-          continue;
-        }
+      if (eligible.length > 0) {
+        const res = await apiRequest<{ appliedIds: string[]; skippedDuplicates: string[] }>('/api/sync/push', {
+          method: 'POST',
+          token,
+          body: { operations: eligible.slice(0, 100) },
+        });
 
-        const path = `${colName}/${docId}`;
-        const docRef = doc(db, colName, String(docId));
-
-        if (!PERSONAL_ENTITIES.has(op.entity) && op.action !== 'delete' && op.data?.shopId) {
-          await this.ensureShopSynced(String(op.data.shopId), uid);
-        }
-
-        if (op.action === 'delete') {
-          try {
-            await deleteDoc(docRef);
-          } catch (error) {
-            handleFirestoreError(error, OperationType.DELETE, path);
-          }
-        } else {
-          const payload = PERSONAL_ENTITIES.has(op.entity)
-            ? {
-                ...op.data,
-                userId: uid,
-                syncedAt: serverTimestamp(),
-              }
-            : {
-                ...op.data,
-                ownerId: uid,
-                createdBy: op.data?.createdBy || uid,
-                syncedAt: serverTimestamp(),
-              };
-
-          try {
-            await setDoc(docRef, payload, { merge: true });
-          } catch (error) {
-            handleFirestoreError(error, OperationType.WRITE, path);
+        const handled = new Set([...(res.appliedIds || []), ...(res.skippedDuplicates || [])]);
+        for (const op of eligible.slice(0, 100)) {
+          if (handled.has(op.id)) {
+            dbEngine.removeSyncOperation(op.id);
           }
         }
-
-        dbEngine.removeSyncOperation(op.id);
       }
 
       this.lastSyncTimestamp = new Date().toISOString();
@@ -223,6 +167,14 @@ class IncrementalSyncEngine {
 
   public getStatus(user?: UserProfile): SyncEngineStatus {
     const pendingCount = dbEngine.getPendingSyncOperations().length;
+    if (!isBackendConfigured()) {
+      return {
+        isSyncing: false,
+        pendingCount,
+        lastSyncTime: this.lastSyncTimestamp || undefined,
+        mode: 'preview_local',
+      };
+    }
     if (!navigator.onLine) {
       return {
         isSyncing: false,
@@ -231,7 +183,7 @@ class IncrementalSyncEngine {
         mode: 'offline',
       };
     }
-    if (!user || user.isGuest || !auth.currentUser) {
+    if (!user || user.isGuest || !authService.isAuthenticated()) {
       return {
         isSyncing: false,
         pendingCount,

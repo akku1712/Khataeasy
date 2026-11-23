@@ -34,6 +34,22 @@ import {
   MasterCatalogueCategory,
   MasterCatalogueItem,
 } from '../data/masterCatalogue';
+import {
+  PREVIEW_BILL_REMINDERS,
+  PREVIEW_BILLS,
+  PREVIEW_BORROWED_LENT,
+  PREVIEW_CASHBOOK,
+  PREVIEW_CUSTOMER_TXS,
+  PREVIEW_CUSTOMERS,
+  PREVIEW_PERSONAL_TXS,
+  PREVIEW_PRODUCTS,
+  PREVIEW_SAVINGS_GOALS,
+  PREVIEW_SHOP,
+  PREVIEW_SHOP_EXPENSES,
+  PREVIEW_SHOPPING_LISTS,
+  PREVIEW_SUPPLIER_TXS,
+  PREVIEW_SUPPLIERS,
+} from './preview/mockData';
 
 const STORAGE_KEYS = {
   USER_PROFILE: 'khata_user_profile',
@@ -111,47 +127,6 @@ export const DEFAULT_SAVINGS_GOALS: SavingsGoal[] = [];
 export const DEFAULT_BORROWED_LENT: BorrowedLentRecord[] = [];
 export const DEFAULT_AUDIT_LOGS: AuditLog[] = [];
 
-// Explicit opt-in Guest Demo Dataset (strictly separated from real user records)
-const SAMPLE_DEMO_SHOP: Shop = {
-  id: 'demo_shop_001',
-  name: 'Sample Kirana Store (Demo)',
-  ownerId: 'guest_demo',
-  category: 'Kirana / General Store',
-  phoneNumber: '',
-  address: 'Sample Market Road',
-  isGstEnabled: false,
-  currency: 'INR',
-  createdAt: new Date().toISOString(),
-};
-
-const SAMPLE_DEMO_CUSTOMERS: Customer[] = [
-  {
-    id: 'demo_cust_01',
-    shopId: 'demo_shop_001',
-    name: 'Sample Customer 1',
-    phoneNumber: '9000000001',
-    address: 'Ward 2',
-    openingBalancePaise: 0,
-    currentBalancePaise: 125000,
-    dueDate: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
-    isOverdue: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'demo_cust_02',
-    shopId: 'demo_shop_001',
-    name: 'Sample Customer 2',
-    phoneNumber: '9000000002',
-    address: 'Main Bazaar',
-    openingBalancePaise: 0,
-    currentBalancePaise: 45000,
-    dueDate: new Date().toISOString().slice(0, 10),
-    isOverdue: false,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
 // Official Owner-Approved Subscription Tiers (₹49/mo and ₹399/yr only)
 export const DEFAULT_PLANS: PlanConfig[] = [
   {
@@ -165,7 +140,6 @@ export const DEFAULT_PLANS: PlanConfig[] = [
     hasAutomaticReminders: false,
     hasMultiDevice: false,
     hasGstBilling: false,
-    hasVoiceEntry: false,
     hasAds: true,
     hasCloudPlus: false,
   },
@@ -180,7 +154,6 @@ export const DEFAULT_PLANS: PlanConfig[] = [
     hasAutomaticReminders: true,
     hasMultiDevice: true,
     hasGstBilling: true,
-    hasVoiceEntry: true,
     hasAds: false,
     hasCloudPlus: true,
   },
@@ -195,7 +168,6 @@ export const DEFAULT_PLANS: PlanConfig[] = [
     hasAutomaticReminders: true,
     hasMultiDevice: true,
     hasGstBilling: true,
-    hasVoiceEntry: true,
     hasAds: false,
     hasCloudPlus: true,
   },
@@ -313,10 +285,10 @@ export class StorageService {
   }
 
   /**
-   * Binds an authenticated Firebase UID cleanly while preserving real user records
+   * Binds an authenticated user ID cleanly while preserving real user records
    * and stripping any temporary guest demo rows.
    */
-  public bindFirebaseUser(uid: string, profileUpdates: Partial<UserProfile>, initialShop?: Partial<Shop>): UserProfile {
+  public bindAuthenticatedUser(uid: string, profileUpdates: Partial<UserProfile>, initialShop?: Partial<Shop>): UserProfile {
     const current = this.getUser();
     const wasDemo = Boolean(current.isDemoMode);
     if (wasDemo) {
@@ -1468,31 +1440,88 @@ export class StorageService {
   }
 
   /**
-   * Explicitly loads isolated Sample Demo records ONLY for Guest Mode preview.
-   * Never syncs to Firebase and is cleared cleanly upon real registration/login.
+   * Explicitly loads realistic Frontend Preview / Demo records across Shop & Personal modes.
+   * Never syncs to Cloudflare D1 and is cleared cleanly upon real registration/login.
    */
-  public loadGuestDemoData(): void {
+  public loadGuestDemoData(markOnboardingComplete: boolean = false): void {
     const user = this.getUser();
-    if (!user.isGuest) return;
-    const existingShops = this.getShops();
-    if (!existingShops.some(s => s.id === SAMPLE_DEMO_SHOP.id)) {
-      writeStorage(STORAGE_KEYS.SHOPS, [...existingShops, SAMPLE_DEMO_SHOP]);
-    }
-    writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, SAMPLE_DEMO_SHOP.id);
-    const existingCusts = readStorage<Customer[]>(STORAGE_KEYS.CUSTOMERS, []).filter(c => !c.id.startsWith('demo_'));
-    writeStorage(STORAGE_KEYS.CUSTOMERS, [...existingCusts, ...SAMPLE_DEMO_CUSTOMERS]);
-    this.updateUser({ isDemoMode: true, activeShopId: SAMPLE_DEMO_SHOP.id });
+    const existingShops = this.getShops().filter(s => s.id !== PREVIEW_SHOP.id);
+    writeStorage(STORAGE_KEYS.SHOPS, [...existingShops, PREVIEW_SHOP]);
+    writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, PREVIEW_SHOP.id);
+
+    const mergeNonDemo = <T extends { id: string }>(key: string, demoRows: T[]) => {
+      const existing = readStorage<T[]>(key, []).filter(row => !row.id.startsWith('demo_'));
+      writeStorage(key, [...existing, ...demoRows]);
+    };
+
+    mergeNonDemo(STORAGE_KEYS.CUSTOMERS, PREVIEW_CUSTOMERS);
+    mergeNonDemo(STORAGE_KEYS.CUSTOMER_TRANSACTIONS, PREVIEW_CUSTOMER_TXS);
+    mergeNonDemo(STORAGE_KEYS.SUPPLIERS, PREVIEW_SUPPLIERS);
+    mergeNonDemo(STORAGE_KEYS.SUPPLIER_TRANSACTIONS, PREVIEW_SUPPLIER_TXS);
+    mergeNonDemo(STORAGE_KEYS.PRODUCTS, PREVIEW_PRODUCTS);
+    mergeNonDemo(STORAGE_KEYS.BILLS, PREVIEW_BILLS);
+    mergeNonDemo(STORAGE_KEYS.CASHBOOK_ENTRIES, PREVIEW_CASHBOOK);
+    mergeNonDemo(STORAGE_KEYS.SHOP_EXPENSES, PREVIEW_SHOP_EXPENSES);
+
+    const uid = user.id || 'guest_local';
+    mergeNonDemo(
+      STORAGE_KEYS.PERSONAL_TRANSACTIONS,
+      PREVIEW_PERSONAL_TXS.map(t => ({ ...t, userId: uid }))
+    );
+    mergeNonDemo(
+      STORAGE_KEYS.BILL_REMINDERS,
+      PREVIEW_BILL_REMINDERS.map(r => ({ ...r, userId: uid }))
+    );
+    mergeNonDemo(
+      STORAGE_KEYS.SHOPPING_LISTS,
+      PREVIEW_SHOPPING_LISTS.map(l => ({ ...l, userId: uid }))
+    );
+    mergeNonDemo(
+      STORAGE_KEYS.SAVINGS_GOALS,
+      PREVIEW_SAVINGS_GOALS.map(g => ({ ...g, userId: uid }))
+    );
+    mergeNonDemo(
+      STORAGE_KEYS.BORROWED_LENT,
+      PREVIEW_BORROWED_LENT.map(b => ({ ...b, userId: uid }))
+    );
+
+    this.updateUser({
+      isDemoMode: true,
+      name: user.name || 'Preview Merchant',
+      activeShopId: PREVIEW_SHOP.id,
+      ...(markOnboardingComplete ? { hasCompletedOnboarding: true } : {}),
+    });
   }
 
   public clearGuestDemoData(): void {
-    const shops = this.getShops().filter(s => s.id !== SAMPLE_DEMO_SHOP.id);
+    const shops = this.getShops().filter(s => s.id !== PREVIEW_SHOP.id);
     const nextShops = shops.length > 0 ? shops : [CLEAN_DEFAULT_SHOP];
     writeStorage(STORAGE_KEYS.SHOPS, nextShops);
     writeStorage(STORAGE_KEYS.ACTIVE_SHOP_ID, nextShops[0].id);
-    const customers = readStorage<Customer[]>(STORAGE_KEYS.CUSTOMERS, []).filter(c => !c.id.startsWith('demo_'));
-    writeStorage(STORAGE_KEYS.CUSTOMERS, customers);
+
+    const stripDemo = (key: string) => {
+      const existing = readStorage<Array<{ id: string }>>(key, []).filter(row => !row.id.startsWith('demo_'));
+      writeStorage(key, existing);
+    };
+
+    [
+      STORAGE_KEYS.CUSTOMERS,
+      STORAGE_KEYS.CUSTOMER_TRANSACTIONS,
+      STORAGE_KEYS.SUPPLIERS,
+      STORAGE_KEYS.SUPPLIER_TRANSACTIONS,
+      STORAGE_KEYS.PRODUCTS,
+      STORAGE_KEYS.BILLS,
+      STORAGE_KEYS.CASHBOOK_ENTRIES,
+      STORAGE_KEYS.SHOP_EXPENSES,
+      STORAGE_KEYS.PERSONAL_TRANSACTIONS,
+      STORAGE_KEYS.BILL_REMINDERS,
+      STORAGE_KEYS.SHOPPING_LISTS,
+      STORAGE_KEYS.SAVINGS_GOALS,
+      STORAGE_KEYS.BORROWED_LENT,
+    ].forEach(stripDemo);
+
     const user = this.getUser();
-    if (user.isDemoMode || user.activeShopId === SAMPLE_DEMO_SHOP.id) {
+    if (user.isDemoMode || user.activeShopId === PREVIEW_SHOP.id) {
       writeStorage(STORAGE_KEYS.USER_PROFILE, {
         ...user,
         isDemoMode: false,

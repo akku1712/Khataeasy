@@ -3,45 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {
-  User as FirebaseUser,
-  onAuthStateChanged,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  signOut,
-  updateProfile,
-  GoogleAuthProvider,
-  signInWithPopup,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  ConfirmationResult,
-  EmailAuthProvider,
-  linkWithCredential,
-  linkWithPhoneNumber,
-} from 'firebase/auth';
-import {
-  doc,
-  getDocFromServer,
-  setDoc,
-  updateDoc,
-  onSnapshot,
-  Unsubscribe,
-} from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase/config';
+import { apiRequest, isBackendConfigured } from '../api/cloudflareClient';
 import { StorageService } from '../storage';
 import { AppMode, LanguageCode, PlanType, Shop, UsageScope, UserProfile } from '../../types';
 
 export interface RegistrationPayload {
   fullName: string;
-  mobileNumber: string; // 10-digit Indian number
-  email?: string;
-  password?: string;
+  mobileNumber: string;
+  email: string;
+  password: string;
   language: LanguageCode;
   usageScope: UsageScope;
   acceptedTerms: boolean;
-  // Optional Shop fields (required only if usageScope is 'shop' | 'both')
   shopName?: string;
   primaryCategory?: string;
   additionalCategories?: string[];
@@ -54,63 +27,18 @@ export interface RegistrationPayload {
 
 const AUTH_STORAGE_KEYS = {
   SESSION_ID: 'khata_auth_session_id',
+  AUTH_TOKEN: 'khata_auth_bearer_token',
   IS_GUEST: 'khata_auth_is_guest',
   ACTIVE_REMOTE_SESSION: 'khata_auth_remote_session_id',
 };
 
-function normalizeIndianPhone(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length === 10) return `+91${digits}`;
-  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
-  if (raw.startsWith('+')) return raw;
-  return `+91${digits}`;
-}
-
-export function mapFirebaseAuthError(error: any): string {
-  const code = error?.code || '';
-  const msg = error?.message || 'Authentication failed';
-  switch (code) {
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Please Sign In or reset your password.';
-    case 'auth/invalid-email':
-      return 'Please enter a valid email address.';
-    case 'auth/weak-password':
-      return 'Password must be at least 6 characters (8+ recommended).';
-    case 'auth/user-not-found':
-    case 'auth/wrong-password':
-    case 'auth/invalid-credential':
-      return 'Incorrect email or password. Please verify your credentials or use Forgot Password.';
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a few minutes before retrying.';
-    case 'auth/invalid-phone-number':
-      return 'Invalid Indian mobile number format. Enter a valid 10-digit number.';
-    case 'auth/invalid-verification-code':
-      return 'Invalid 6-digit OTP entered. Please check the SMS and try again.';
-    case 'auth/code-expired':
-      return 'OTP expired. Please request a new verification code.';
-    case 'auth/operation-not-allowed':
-      return 'This sign-in provider is not yet enabled in Firebase Console (Authentication -> Sign-in method).';
-    case 'auth/popup-closed-by-user':
-      return 'Sign-in window closed before completion.';
-    case 'auth/popup-blocked':
-      return 'Sign-in popup was blocked by the browser. Allow popups for this site and retry.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not yet allowlisted in Firebase Authentication -> Settings -> Authorized domains (add khataeasy-admin.pages.dev / bsmofficial.in).';
-    case 'auth/network-request-failed':
-      return 'Network unavailable. Check your internet connection and retry.';
-    case 'auth/credential-already-in-use':
-      return 'This phone or email is already linked to another KhataEasy account.';
-    default:
-      return msg;
-  }
-}
+type AuthListener = (profile: UserProfile | null, sessionValid: boolean) => void;
 
 class AuthService {
   private static instance: AuthService;
   private currentSessionId: string;
   private isGuest: boolean = true;
-  private recaptchaVerifier: RecaptchaVerifier | null = null;
-  private sessionUnsubscribe: Unsubscribe | null = null;
+  private listeners = new Set<AuthListener>();
 
   private constructor() {
     let sid = localStorage.getItem(AUTH_STORAGE_KEYS.SESSION_ID);
@@ -129,16 +57,28 @@ class AuthService {
     return AuthService.instance;
   }
 
+  private notify(profile: UserProfile | null, sessionValid: boolean): void {
+    this.listeners.forEach(cb => cb(profile, sessionValid));
+  }
+
   public getSessionId(): string {
     return this.currentSessionId;
   }
 
-  public getCurrentFirebaseUser(): FirebaseUser | null {
-    return auth.currentUser;
+  public getAuthToken(): string | null {
+    return localStorage.getItem(AUTH_STORAGE_KEYS.AUTH_TOKEN);
+  }
+
+  public isAuthenticated(): boolean {
+    const user = StorageService.getInstance().getUser();
+    if (!isBackendConfigured()) {
+      return !user.isGuest && !this.isGuest;
+    }
+    return Boolean(this.getAuthToken()) && !user.isGuest;
   }
 
   public isGuestMode(): boolean {
-    return !auth.currentUser || this.isGuest;
+    return !this.isAuthenticated();
   }
 
   public setGuestMode(isGuest: boolean): void {
@@ -148,18 +88,18 @@ class AuthService {
 
   public checkSessionValidity(): { isValid: boolean; reason?: string } {
     const remoteSession = localStorage.getItem(AUTH_STORAGE_KEYS.ACTIVE_REMOTE_SESSION);
-    if (auth.currentUser && remoteSession && remoteSession !== this.currentSessionId) {
+    if (this.isAuthenticated() && remoteSession && remoteSession !== this.currentSessionId) {
       return {
         isValid: false,
         reason:
-          'Account logged in from another mobile device. Local pending changes remain preserved on this device.',
+          'Account logged in from another device. Local offline transactions remain safely preserved on this device.',
       };
     }
     return { isValid: true };
   }
 
-  public registerNewDeviceSession(): string {
-    const newSid = 'sess_' + Math.random().toString(36).substring(2, 12) + '_' + Date.now();
+  public registerNewDeviceSession(remoteSid?: string): string {
+    const newSid = remoteSid || 'sess_' + Math.random().toString(36).substring(2, 12) + '_' + Date.now();
     this.currentSessionId = newSid;
     localStorage.setItem(AUTH_STORAGE_KEYS.SESSION_ID, newSid);
     localStorage.setItem(AUTH_STORAGE_KEYS.ACTIVE_REMOTE_SESSION, newSid);
@@ -168,388 +108,222 @@ class AuthService {
   }
 
   /**
-   * Subscribes to Firebase Auth state changes and active single-device session status.
+   * Checks session state on startup using Cloudflare Worker `/api/auth/me` when configured,
+   * or cleanly resolves local state in AI Studio Frontend Preview Mode.
    */
-  public observeAuthState(
-    onProfileSynced: (profile: UserProfile | null, sessionValid: boolean) => void
-  ): () => void {
-    const unsubscribeAuth = onAuthStateChanged(auth, async fbUser => {
-      if (this.sessionUnsubscribe) {
-        this.sessionUnsubscribe();
-        this.sessionUnsubscribe = null;
-      }
+  public observeAuthState(onProfileSynced: AuthListener): () => void {
+    this.listeners.add(onProfileSynced);
 
-      if (!fbUser) {
-        this.setGuestMode(true);
-        onProfileSynced(null, true);
+    const hydrate = async () => {
+      const storage = StorageService.getInstance();
+      const currentUser = storage.getUser();
+      const token = this.getAuthToken();
+
+      if (!isBackendConfigured() || !token) {
+        if (currentUser.isGuest) {
+          this.setGuestMode(true);
+          onProfileSynced(null, true);
+        } else {
+          this.setGuestMode(false);
+          onProfileSynced(currentUser, this.checkSessionValidity().isValid);
+        }
         return;
       }
 
-      this.setGuestMode(false);
-      const storage = StorageService.getInstance();
-
-      // Sync profile from Firestore /users/{uid}
       try {
-        const userRef = doc(db, 'users', fbUser.uid);
-        const snap = await getDocFromServer(userRef);
-        if (snap.exists()) {
-          const data = snap.data() as any;
-          if (data.activeSessionId) {
-            localStorage.setItem(AUTH_STORAGE_KEYS.ACTIVE_REMOTE_SESSION, data.activeSessionId);
-          }
-          const updated = storage.bindFirebaseUser(fbUser.uid, {
-            name: data.name || fbUser.displayName || storage.getUser().name,
-            phoneNumber: data.phoneNumber || fbUser.phoneNumber || storage.getUser().phoneNumber,
-            email: data.email || fbUser.email || '',
-            emailVerified: fbUser.emailVerified,
-            phoneVerified: Boolean(fbUser.phoneNumber || data.phoneVerified),
-            language: data.language || storage.getUser().language,
-            preferredMode: data.preferredMode || storage.getUser().preferredMode,
-            usageScope: data.usageScope || 'shop',
-            plan: (data.plan as PlanType) || 'free',
-            hasCloudPlus: data.plan === 'premium_monthly' || data.plan === 'premium_yearly',
-            hasCompletedOnboarding: Boolean(data.hasCompletedOnboarding ?? true),
-            activeShopId: data.activeShopId || storage.getActiveShop().id,
-            activeSessionId: data.activeSessionId,
-          });
-          onProfileSynced(updated, this.checkSessionValidity().isValid);
-        } else {
-          onProfileSynced(storage.getUser(), true);
+        const res = await apiRequest<{ user: any; sessionValid: boolean }>('/api/auth/me', { token });
+        if (res.user?.active_session_id) {
+          localStorage.setItem(AUTH_STORAGE_KEYS.ACTIVE_REMOTE_SESSION, res.user.active_session_id);
         }
-
-        // Watch activeSessionId changes from other devices
-        this.sessionUnsubscribe = onSnapshot(
-          userRef,
-          docSnap => {
-            const remoteData = docSnap.data() as any;
-            if (remoteData?.activeSessionId) {
-              localStorage.setItem(AUTH_STORAGE_KEYS.ACTIVE_REMOTE_SESSION, remoteData.activeSessionId);
-              const validity = this.checkSessionValidity();
-              if (!validity.isValid) {
-                onProfileSynced(StorageService.getInstance().getUser(), false);
-              }
-            }
-          },
-          error => {
-            console.warn('[AuthService] Session listener warning:', error?.message);
-          }
-        );
-      } catch (err) {
-        console.warn('[AuthService] Could not fetch Firestore user profile (offline/rules):', err);
-        onProfileSynced(storage.getUser(), true);
+        const bound = storage.bindAuthenticatedUser(res.user.id, {
+          name: res.user.name,
+          phoneNumber: res.user.phone_number || '',
+          email: res.user.email,
+          emailVerified: Boolean(res.user.email_verified),
+          language: (res.user.language as LanguageCode) || currentUser.language,
+          preferredMode: (res.user.preferred_mode as AppMode) || currentUser.preferredMode,
+          usageScope: (res.user.usage_scope as UsageScope) || 'shop',
+          plan: (res.user.plan as PlanType) || 'free',
+          hasCloudPlus: res.user.plan === 'premium_monthly' || res.user.plan === 'premium_yearly',
+          hasCompletedOnboarding: true,
+          activeShopId: res.user.active_shop_id || storage.getActiveShop().id,
+          activeSessionId: res.user.active_session_id,
+          authProvider: 'email',
+        });
+        this.setGuestMode(false);
+        onProfileSynced(bound, res.sessionValid);
+      } catch {
+        // Never fail startup if offline; keep local profile accessible
+        onProfileSynced(currentUser.isGuest ? null : currentUser, true);
       }
-    });
+    };
+
+    hydrate();
 
     return () => {
-      unsubscribeAuth();
-      if (this.sessionUnsubscribe) {
-        this.sessionUnsubscribe();
-        this.sessionUnsubscribe = null;
-      }
+      this.listeners.delete(onProfileSynced);
     };
   }
 
-  private async persistUserAndShopToFirestore(
-    fbUser: FirebaseUser,
-    payload: Partial<RegistrationPayload>,
-    sessionId: string
-  ): Promise<UserProfile> {
-    const storage = StorageService.getInstance();
-    const existingLocal = storage.getUser();
-    const preferredMode: AppMode =
-      payload.usageScope === 'personal' ? 'personal' : 'shop';
-    const nowIso = new Date().toISOString();
-
-    const userDocRef = doc(db, 'users', fbUser.uid);
-    let existingRemote: any = null;
-    try {
-      const snap = await getDocFromServer(userDocRef);
-      if (snap.exists()) existingRemote = snap.data();
-    } catch {
-      // ignore if first time / offline
-    }
-
-    const shopId =
-      existingRemote?.activeShopId ||
-      (storage.getActiveShop().id !== 'shop_default'
-        ? storage.getActiveShop().id
-        : `shop_${fbUser.uid.slice(0, 8)}_${Date.now()}`);
-
-    const cleanPhone =
-      payload.mobileNumber?.replace(/\D/g, '') ||
-      fbUser.phoneNumber?.replace('+91', '') ||
-      existingRemote?.phoneNumber ||
-      existingLocal.phoneNumber ||
-      '';
-
-    const userDocData = {
-      id: fbUser.uid,
-      name: payload.fullName?.trim() || fbUser.displayName || existingRemote?.name || 'User',
-      phoneNumber: cleanPhone,
-      email: (payload.email || fbUser.email || existingRemote?.email || '').slice(0, 120),
-      emailVerified: fbUser.emailVerified,
-      phoneVerified: Boolean(fbUser.phoneNumber || existingRemote?.phoneVerified),
-      language: payload.language || existingRemote?.language || existingLocal.language || 'en',
-      preferredMode: existingRemote?.preferredMode || preferredMode,
-      usageScope: payload.usageScope || existingRemote?.usageScope || 'shop',
-      role: existingRemote?.role || 'owner',
-      plan: existingRemote?.plan || 'free',
-      activeShopId: shopId,
-      activeSessionId: sessionId,
-      hasCompletedOnboarding: true,
-      acceptedTermsAt: payload.acceptedTerms ? nowIso : existingRemote?.acceptedTermsAt || nowIso,
-      createdAt: existingRemote?.createdAt || nowIso,
-      updatedAt: nowIso,
-    };
-
-    try {
-      if (!existingRemote) {
-        await setDoc(userDocRef, userDocData);
-      } else {
-        await updateDoc(userDocRef, {
-          name: userDocData.name,
-          language: userDocData.language,
-          preferredMode: userDocData.preferredMode,
-          usageScope: userDocData.usageScope,
-          activeShopId: userDocData.activeShopId,
-          activeSessionId: sessionId,
-          hasCompletedOnboarding: true,
-          updatedAt: nowIso,
-        });
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${fbUser.uid}`);
-    }
-
-    // Create shop document in Firestore if usage scope includes Shop & shop name provided
-    let initialShopData: Partial<Shop> | undefined;
-    if (
-      (payload.usageScope === 'shop' || payload.usageScope === 'both') &&
-      payload.shopName?.trim()
-    ) {
-      const shopPayload: Shop = {
-        id: shopId,
-        name: payload.shopName.trim().slice(0, 100),
-        ownerId: fbUser.uid,
-        category: payload.primaryCategory || 'Kirana / General Store',
-        additionalCategories: payload.additionalCategories || [],
-        phoneNumber: cleanPhone,
-        address: (payload.address || '').slice(0, 200),
-        state: payload.state || '',
-        city: payload.city || '',
-        pinCode: payload.pinCode || '',
-        gstNumber: payload.gstNumber || '',
-        isGstEnabled: Boolean(payload.gstNumber?.trim()),
-        currency: 'INR',
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      initialShopData = shopPayload;
-      try {
-        await setDoc(doc(db, 'shops', shopId), shopPayload, { merge: true });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `shops/${shopId}`);
-      }
-    }
-
-    return storage.bindFirebaseUser(
-      fbUser.uid,
-      {
-        name: userDocData.name,
-        phoneNumber: userDocData.phoneNumber,
-        email: userDocData.email,
-        emailVerified: fbUser.emailVerified,
-        phoneVerified: userDocData.phoneVerified,
-        authProvider: fbUser.phoneNumber ? 'phone' : 'email',
-        language: userDocData.language as LanguageCode,
-        preferredMode: userDocData.preferredMode as AppMode,
-        usageScope: userDocData.usageScope as UsageScope,
-        plan: userDocData.plan as PlanType,
-        hasCloudPlus:
-          userDocData.plan === 'premium_monthly' || userDocData.plan === 'premium_yearly',
-        activeShopId: shopId,
-        activeSessionId: sessionId,
-        hasCompletedOnboarding: true,
-        acceptedTermsAt: userDocData.acceptedTermsAt,
-      },
-      initialShopData
-    );
-  }
-
-  // --- Email + Password Registration ---
   public async registerWithEmail(payload: RegistrationPayload): Promise<{
     user: UserProfile;
     verificationEmailSent: boolean;
   }> {
     if (!payload.email || !payload.password) {
-      throw new Error('Email and password are required for email registration.');
+      throw new Error('Email and password are required.');
     }
-    const cred = await createUserWithEmailAndPassword(
-      auth,
-      payload.email.trim(),
-      payload.password
-    );
-    await updateProfile(cred.user, { displayName: payload.fullName.trim() });
+    const storage = StorageService.getInstance();
+    const preferredMode: AppMode = payload.usageScope === 'personal' ? 'personal' : 'shop';
+    const initialShop: Partial<Shop> | undefined =
+      payload.usageScope !== 'personal' && payload.shopName?.trim()
+        ? {
+            name: payload.shopName.trim(),
+            category: payload.primaryCategory || 'Kirana / General Store',
+            additionalCategories: payload.additionalCategories,
+            phoneNumber: payload.mobileNumber,
+            address: payload.address || '',
+            state: payload.state,
+            city: payload.city,
+            pinCode: payload.pinCode,
+            gstNumber: payload.gstNumber,
+          }
+        : undefined;
 
-    let verificationEmailSent = false;
-    try {
-      await sendEmailVerification(cred.user);
-      verificationEmailSent = true;
-    } catch {
-      verificationEmailSent = false;
+    if (!isBackendConfigured()) {
+      // Frontend Preview Mode: simulated account binding with no backend required
+      const previewId = `usr_preview_${Date.now()}`;
+      const sid = this.registerNewDeviceSession();
+      const bound = storage.bindAuthenticatedUser(
+        previewId,
+        {
+          name: payload.fullName.trim(),
+          phoneNumber: payload.mobileNumber,
+          email: payload.email.trim().toLowerCase(),
+          emailVerified: true,
+          authProvider: 'preview',
+          language: payload.language,
+          preferredMode,
+          usageScope: payload.usageScope,
+          plan: 'free',
+          hasCloudPlus: false,
+          activeSessionId: sid,
+          hasCompletedOnboarding: true,
+          acceptedTermsAt: new Date().toISOString(),
+        },
+        initialShop
+      );
+      this.notify(bound, true);
+      return { user: bound, verificationEmailSent: false };
     }
 
-    const sid = this.registerNewDeviceSession();
-    const profile = await this.persistUserAndShopToFirestore(cred.user, payload, sid);
-    return { user: profile, verificationEmailSent };
-  }
-
-  // --- Email + Password Login ---
-  public async loginWithEmail(email: string, password: string): Promise<UserProfile> {
-    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-    const sid = this.registerNewDeviceSession();
-    return this.persistUserAndShopToFirestore(cred.user, {}, sid);
-  }
-
-  // --- Email Verification Helpers ---
-  public async resendEmailVerification(): Promise<void> {
-    if (!auth.currentUser) throw new Error('No active user signed in.');
-    await sendEmailVerification(auth.currentUser);
-  }
-
-  public async refreshCurrentAuthUser(): Promise<{ emailVerified: boolean; phoneNumber: string | null }> {
-    if (!auth.currentUser) throw new Error('No active user signed in.');
-    await auth.currentUser.reload();
-    StorageService.getInstance().updateUser({
-      emailVerified: auth.currentUser.emailVerified,
-      phoneVerified: Boolean(auth.currentUser.phoneNumber),
+    const res = await apiRequest<{ user: any; token: string; verificationEmailSent: boolean }>('/api/auth/register', {
+      method: 'POST',
+      body: payload,
     });
-    return {
-      emailVerified: auth.currentUser.emailVerified,
-      phoneNumber: auth.currentUser.phoneNumber,
-    };
+    localStorage.setItem(AUTH_STORAGE_KEYS.AUTH_TOKEN, res.token);
+    const sid = this.registerNewDeviceSession(res.user.active_session_id);
+    const bound = storage.bindAuthenticatedUser(
+      res.user.id,
+      {
+        name: res.user.name,
+        phoneNumber: res.user.phone_number || payload.mobileNumber,
+        email: res.user.email,
+        emailVerified: Boolean(res.user.email_verified),
+        authProvider: 'email',
+        language: (res.user.language as LanguageCode) || payload.language,
+        preferredMode,
+        usageScope: payload.usageScope,
+        plan: (res.user.plan as PlanType) || 'free',
+        hasCloudPlus: false,
+        activeShopId: res.user.active_shop_id,
+        activeSessionId: sid,
+        hasCompletedOnboarding: true,
+        acceptedTermsAt: new Date().toISOString(),
+      },
+      initialShop
+    );
+    this.notify(bound, true);
+    return { user: bound, verificationEmailSent: res.verificationEmailSent };
   }
 
-  // --- Forgot Password ---
-  public async sendPasswordReset(email: string): Promise<void> {
+  public async loginWithEmail(email: string, password: string): Promise<UserProfile> {
+    const cleanEmail = email.trim().toLowerCase();
+    const storage = StorageService.getInstance();
+
+    if (!isBackendConfigured()) {
+      const previewId = `usr_preview_${cleanEmail.replace(/[^a-z0-9]/g, '').slice(0, 12) || 'user'}`;
+      const sid = this.registerNewDeviceSession();
+      const bound = storage.bindAuthenticatedUser(previewId, {
+        name: storage.getUser().name || cleanEmail.split('@')[0],
+        email: cleanEmail,
+        emailVerified: true,
+        authProvider: 'preview',
+        activeSessionId: sid,
+        hasCompletedOnboarding: true,
+      });
+      this.notify(bound, true);
+      return bound;
+    }
+
+    const res = await apiRequest<{ user: any; token: string }>('/api/auth/login', {
+      method: 'POST',
+      body: { email: cleanEmail, password },
+    });
+    localStorage.setItem(AUTH_STORAGE_KEYS.AUTH_TOKEN, res.token);
+    const sid = this.registerNewDeviceSession(res.user.active_session_id);
+    const bound = storage.bindAuthenticatedUser(res.user.id, {
+      name: res.user.name,
+      phoneNumber: res.user.phone_number || '',
+      email: res.user.email,
+      emailVerified: Boolean(res.user.email_verified),
+      authProvider: 'email',
+      language: (res.user.language as LanguageCode) || storage.getUser().language,
+      preferredMode: (res.user.preferred_mode as AppMode) || storage.getUser().preferredMode,
+      usageScope: (res.user.usage_scope as UsageScope) || 'shop',
+      plan: (res.user.plan as PlanType) || 'free',
+      hasCloudPlus: res.user.plan === 'premium_monthly' || res.user.plan === 'premium_yearly',
+      activeShopId: res.user.active_shop_id,
+      activeSessionId: sid,
+      hasCompletedOnboarding: true,
+    });
+    this.notify(bound, true);
+    return bound;
+  }
+
+  public async sendPasswordReset(email: string): Promise<string> {
     if (!email || !email.includes('@')) {
       throw new Error('Enter a valid email address.');
     }
-    await sendPasswordResetEmail(auth, email.trim());
-  }
-
-  // --- Google Sign-In ---
-  public async loginWithGoogle(optionalRegistration?: Partial<RegistrationPayload>): Promise<UserProfile> {
-    const provider = new GoogleAuthProvider();
-    const cred = await signInWithPopup(auth, provider);
-    const sid = this.registerNewDeviceSession();
-    return this.persistUserAndShopToFirestore(
-      cred.user,
-      {
-        fullName: optionalRegistration?.fullName || cred.user.displayName || 'Shopkeeper',
-        email: cred.user.email || '',
-        ...optionalRegistration,
-      },
-      sid
-    );
-  }
-
-  // --- Real Firebase Phone OTP (+91 Default) ---
-  public setupRecaptcha(containerId: string): RecaptchaVerifier {
-    if (this.recaptchaVerifier) {
-      try {
-        this.recaptchaVerifier.clear();
-      } catch {
-        // ignore clear failure
-      }
-      this.recaptchaVerifier = null;
+    if (!isBackendConfigured()) {
+      return `Preview Mode: Password reset flow simulated for ${email.trim()}. Connect Cloudflare Workers API in production to send live emails.`;
     }
-    this.recaptchaVerifier = new RecaptchaVerifier(auth, containerId, {
-      size: 'invisible',
+    const res = await apiRequest<{ message?: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: { email: email.trim().toLowerCase() },
     });
-    return this.recaptchaVerifier;
+    return res.message || `Password reset link requested for ${email.trim()}.`;
   }
 
-  public async sendPhoneOtp(
-    mobileNumber: string,
-    recaptchaContainerId: string
-  ): Promise<ConfirmationResult> {
-    const e164 = normalizeIndianPhone(mobileNumber);
-    const verifier = this.setupRecaptcha(recaptchaContainerId);
-    if (auth.currentUser && !auth.currentUser.phoneNumber) {
-      // Link phone to currently signed-in account under same UID
-      return linkWithPhoneNumber(auth.currentUser, e164, verifier);
-    }
-    return signInWithPhoneNumber(auth, e164, verifier);
-  }
-
-  public async confirmPhoneOtp(
-    confirmationResult: ConfirmationResult,
-    otpCode: string,
-    registrationPayload?: Partial<RegistrationPayload>
-  ): Promise<UserProfile> {
-    const cred = await confirmationResult.confirm(otpCode.trim());
-    const sid = this.registerNewDeviceSession();
-    return this.persistUserAndShopToFirestore(
-      cred.user,
-      {
-        mobileNumber: cred.user.phoneNumber || registrationPayload?.mobileNumber || '',
-        ...registrationPayload,
-      },
-      sid
-    );
-  }
-
-  // --- Safe Account Linking (Email/Password onto existing Phone/Google UID) ---
-  public async linkEmailPasswordToCurrentUser(email: string, password: string): Promise<void> {
-    if (!auth.currentUser) throw new Error('Sign in first before linking an email.');
-    const credential = EmailAuthProvider.credential(email.trim(), password);
-    await linkWithCredential(auth.currentUser, credential);
-    try {
-      await sendEmailVerification(auth.currentUser);
-    } catch {
-      // non-fatal
-    }
-    await updateDoc(doc(db, 'users', auth.currentUser.uid), {
-      email: email.trim(),
-      emailVerified: auth.currentUser.emailVerified,
-      updatedAt: new Date().toISOString(),
-    });
-    StorageService.getInstance().updateUser({
-      email: email.trim(),
-      emailVerified: auth.currentUser.emailVerified,
-    });
-  }
-
-  // --- Claim Single Active Device Session ---
   public async reclaimActiveDeviceSession(): Promise<string> {
     const newSid = this.registerNewDeviceSession();
-    if (auth.currentUser) {
-      try {
-        await updateDoc(doc(db, 'users', auth.currentUser.uid), {
-          activeSessionId: newSid,
-          updatedAt: new Date().toISOString(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `users/${auth.currentUser.uid}`);
-      }
+    const token = this.getAuthToken();
+    if (isBackendConfigured() && token) {
+      await apiRequest('/api/auth/reclaim-session', { method: 'POST', token });
     }
     return newSid;
   }
 
-  // --- Logout (Preserves local SQLite records) ---
   public async signOutAndPreserveLocal(): Promise<UserProfile> {
-    if (this.sessionUnsubscribe) {
-      this.sessionUnsubscribe();
-      this.sessionUnsubscribe = null;
+    const token = this.getAuthToken();
+    if (isBackendConfigured() && token) {
+      await apiRequest('/api/auth/logout', { method: 'POST', token }).catch(() => {});
     }
-    try {
-      await signOut(auth);
-    } catch {
-      // ignore if already signed out
-    }
+    localStorage.removeItem(AUTH_STORAGE_KEYS.AUTH_TOKEN);
+    localStorage.removeItem(AUTH_STORAGE_KEYS.ACTIVE_REMOTE_SESSION);
     this.setGuestMode(true);
-    return StorageService.getInstance().logoutPreserveLocalData();
+    const guest = StorageService.getInstance().logoutPreserveLocalData();
+    this.notify(null, true);
+    return guest;
   }
 }
 

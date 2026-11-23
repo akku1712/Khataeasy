@@ -81,13 +81,11 @@ import { ShoppingListsView } from './components/personal/ShoppingListsView';
 import { SavingsGoalsView } from './components/personal/SavingsGoalsView';
 import { EverydayCalculatorsView } from './components/personal/EverydayCalculatorsView';
 import { BorrowedLentView } from './components/personal/BorrowedLentView';
-import { UniversalVoiceModal } from './components/voice/UniversalVoiceModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { authService } from './services/auth/authService';
-import { db, testFirestoreConnection } from './services/firebase/config';
+import { apiRequest, isBackendConfigured } from './services/api/cloudflareClient';
 import { syncEngine } from './services/sync/syncEngine';
 import { fetchCloudCataloguePackage } from './services/catalogue/catalogueSync';
-import { doc, getDocFromServer, setDoc } from 'firebase/firestore';
 
 export default function App() {
   const storage = StorageService.getInstance();
@@ -130,12 +128,14 @@ export default function App() {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isPlansModalOpen, setIsPlansModalOpen] = useState(false);
-  const [isVoiceEntryOpen, setIsVoiceEntryOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'reset'>('login');
   const [authModalPurpose, setAuthModalPurpose] = useState('Sign In to KhataEasy');
   const [sessionValid, setSessionValid] = useState<boolean>(() => authService.checkSessionValidity().isValid);
   const [activeAnnouncement, setActiveAnnouncement] = useState<string | null>(null);
+  const [supportSubject, setSupportSubject] = useState('');
+  const [supportMessage, setSupportMessage] = useState('');
+  const [supportFeedback, setSupportFeedback] = useState<string | null>(null);
 
   // Customer Modals & Unified Transaction Flow
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -199,18 +199,25 @@ export default function App() {
     }
   };
 
-  // Firebase Boot Connectivity Check + Auth State Observer + Live Announcements/Pricing
+  // Cloudflare Bootstrap + Auth State Observer (runs cleanly with zero backend in Frontend Preview Mode)
   useEffect(() => {
-    testFirestoreConnection().catch(() => {});
-
-    if (navigator.onLine) {
-      getDocFromServer(doc(db, 'platform_announcements', 'active'))
-        .then(snap => {
-          if (snap.exists()) {
-            const data = snap.data() as any;
-            if (data?.isActive && typeof data?.message === 'string' && data.message.trim()) {
-              setActiveAnnouncement(data.message.trim());
+    if (navigator.onLine && isBackendConfigured()) {
+      apiRequest<{
+        announcement?: { isActive?: boolean; message?: string } | null;
+        pricing?: { monthlyRupees?: number; yearlyRupees?: number } | null;
+      }>('/api/bootstrap/public')
+        .then(data => {
+          if (data?.announcement?.isActive && typeof data.announcement.message === 'string' && data.announcement.message.trim()) {
+            setActiveAnnouncement(data.announcement.message.trim());
+          }
+          if (data?.pricing) {
+            if (typeof data.pricing.monthlyRupees === 'number') {
+              storage.updatePlanPrice('premium_monthly', data.pricing.monthlyRupees);
             }
+            if (typeof data.pricing.yearlyRupees === 'number') {
+              storage.updatePlanPrice('premium_yearly', data.pricing.yearlyRupees);
+            }
+            setPlans(storage.getPlans());
           }
         })
         .catch(() => {});
@@ -219,22 +226,6 @@ export default function App() {
     const unsubscribeAuth = authService.observeAuthState((syncedProfile, isSessValid) => {
       setSessionValid(isSessValid);
       if (syncedProfile) {
-        if (navigator.onLine) {
-          getDocFromServer(doc(db, 'admin_config', 'pricing'))
-            .then(snap => {
-              if (snap.exists()) {
-                const pData = snap.data() as any;
-                if (typeof pData?.monthlyRupees === 'number') {
-                  storage.updatePlanPrice('premium_monthly', pData.monthlyRupees);
-                }
-                if (typeof pData?.yearlyRupees === 'number') {
-                  storage.updatePlanPrice('premium_yearly', pData.yearlyRupees);
-                }
-                setPlans(storage.getPlans());
-              }
-            })
-            .catch(() => {});
-        }
         reloadData();
       } else {
         setUser(storage.getUser());
@@ -309,10 +300,6 @@ export default function App() {
         setIsProfileModalOpen(false);
         return;
       }
-      if (isVoiceEntryOpen) {
-        setIsVoiceEntryOpen(false);
-        return;
-      }
       if (isPlansModalOpen) {
         setIsPlansModalOpen(false);
         return;
@@ -366,7 +353,6 @@ export default function App() {
     isMoreMenuOpen,
     isLanguageModalOpen,
     isProfileModalOpen,
-    isVoiceEntryOpen,
     isPlansModalOpen,
     reminderCustomer,
     passbookCustomer,
@@ -680,9 +666,12 @@ export default function App() {
 
   const handleCreateShop = (name: string, category: string, phone: string, address: string) => {
     const created = storage.createShop(name, category, phone, address);
-    const fbUser = authService.getCurrentFirebaseUser();
-    if (fbUser && navigator.onLine) {
-      setDoc(doc(db, 'shops', created.id), { ...created, ownerId: fbUser.uid }, { merge: true }).catch(() => {});
+    if (authService.isAuthenticated() && isBackendConfigured() && navigator.onLine) {
+      apiRequest('/api/shops', {
+        method: 'POST',
+        body: created,
+        token: authService.getAuthToken(),
+      }).catch(() => {});
     }
     reloadData();
   };
@@ -722,6 +711,12 @@ export default function App() {
           initialLanguage={user.language}
           onComplete={handleCompleteOnboarding}
           onOpenAuth={() => handleOpenAuth('login', 'Sign In to Existing Account')}
+          onExplorePreview={lang => {
+            storage.updateUser({ language: lang, preferredMode: 'shop' });
+            storage.loadGuestDemoData(true);
+            setCurrentTab('home');
+            reloadData();
+          }}
         />
         <AuthModal
           isOpen={isAuthModalOpen}
@@ -753,7 +748,6 @@ export default function App() {
         onOpenPlans={() => setIsPlansModalOpen(true)}
         onOpenShopSwitch={() => setIsProfileModalOpen(true)}
         onToggleMode={handleToggleMode}
-        onOpenVoiceEntry={() => setIsVoiceEntryOpen(true)}
         onOpenAuth={() => handleOpenAuth('login')}
       />
 
@@ -769,7 +763,7 @@ export default function App() {
         />
 
         <main className="flex-1 p-3.5 sm:p-6 pb-24 md:pb-12 max-w-5xl mx-auto w-full">
-          {/* Active Admin Announcement Banner (only if published in Firestore) */}
+          {/* Active Admin Announcement Banner */}
           {activeAnnouncement && (
             <div className="mb-4 p-3 rounded-2xl bg-purple-50 border border-purple-200 text-purple-950 flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold">{activeAnnouncement}</span>
@@ -787,14 +781,14 @@ export default function App() {
           {!sessionValid && (
             <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs shadow-xs">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
                 <span>
                   <strong>Single Active Device Notice:</strong> Another phone logged in. Your local transactions remain safe and preserved on this device.
                 </span>
               </div>
               <button
                 onClick={async () => {
-                  if (authService.getCurrentFirebaseUser()) {
+                  if (authService.isAuthenticated()) {
                     await authService.reclaimActiveDeviceSession();
                     setSessionValid(true);
                   } else {
@@ -836,7 +830,6 @@ export default function App() {
               onSelectCustomer={cust => setSelectedCustomer(cust)}
               onViewAllCustomers={() => setCurrentTab('customers')}
               onSendReminder={cust => setReminderCustomer(cust)}
-              onOpenVoiceEntry={() => setIsVoiceEntryOpen(true)}
             />
           )}
 
@@ -967,7 +960,6 @@ export default function App() {
                 else if (tab === 'calculators') setCurrentTab('p_calculators');
                 else if (tab === 'expenses') setCurrentTab('p_expenses');
               }}
-              onOpenVoiceEntry={() => setIsVoiceEntryOpen(true)}
               onMarkBillPaid={handleToggleBillPaid}
             />
           )}
@@ -1098,6 +1090,69 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+
+                {/* Help & Support Ticket Submission */}
+                <form
+                  onSubmit={async e => {
+                    e.preventDefault();
+                    if (!supportSubject.trim() || !supportMessage.trim()) return;
+                    if (isBackendConfigured() && navigator.onLine) {
+                      try {
+                        await apiRequest('/api/support/tickets', {
+                          method: 'POST',
+                          body: {
+                            subject: supportSubject.trim(),
+                            message: supportMessage.trim(),
+                            userEmail: user.email || undefined,
+                          },
+                          token: authService.getAuthToken(),
+                        });
+                        setSupportFeedback('Support ticket submitted to Owner Admin Console.');
+                      } catch (err: any) {
+                        setSupportFeedback(err?.message || 'Unable to submit ticket right now.');
+                      }
+                    } else {
+                      setSupportFeedback('Preview Mode: Support ticket drafted locally (connect Cloudflare API in production to deliver).');
+                    }
+                    setSupportSubject('');
+                    setSupportMessage('');
+                  }}
+                  className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-3"
+                >
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Help &amp; Owner Support</h3>
+                    <p className="text-xs text-slate-500">Report a billing, sync, or catalogue issue directly.</p>
+                  </div>
+                  {supportFeedback && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                      {supportFeedback}
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    required
+                    value={supportSubject}
+                    onChange={e => setSupportSubject(e.target.value)}
+                    placeholder="Issue subject (e.g., GST report format)"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-purple-500"
+                  />
+                  <textarea
+                    rows={3}
+                    required
+                    value={supportMessage}
+                    onChange={e => setSupportMessage(e.target.value)}
+                    placeholder="Describe your question or issue..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-purple-500"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors"
+                    >
+                      Submit Ticket
+                    </button>
+                  </div>
+                </form>
               </div>
             );
           })()}
@@ -1155,7 +1210,6 @@ export default function App() {
         onOpenLanguage={() => setIsLanguageModalOpen(true)}
         onOpenPlans={() => setIsPlansModalOpen(true)}
         onOpenProfile={() => setIsProfileModalOpen(true)}
-        onOpenVoiceEntry={() => setIsVoiceEntryOpen(true)}
       />
 
       {/* Customer Detail Modal */}
@@ -1311,45 +1365,6 @@ export default function App() {
         }}
         onSuggestItem={handleSuggestMasterItem}
         onClose={() => setIsMyCatalogueOpen(false)}
-      />
-
-      {/* Multilingual Voice Khata Modal (Shop & Personal) */}
-      <UniversalVoiceModal
-        isOpen={isVoiceEntryOpen}
-        user={user}
-        customers={customers}
-        suppliers={suppliers}
-        products={products}
-        mode={isShopMode ? 'shop' : 'personal'}
-        onClose={() => setIsVoiceEntryOpen(false)}
-        onAdjustStock={params => {
-          handleManualStockSubmit(params.productId, params.action, params.quantity, params.reason);
-        }}
-        onSaveCustomerTransaction={params => {
-          let targetCust = customers.find(c => c.id === params.customerId);
-          if (!targetCust) {
-            targetCust = storage.addCustomer(params.customerName, '', '', 0);
-          }
-          storage.addCustomerTransaction(
-            targetCust.id,
-            params.type,
-            params.amountPaise,
-            params.date,
-            params.description,
-            params.paymentMode
-          );
-          reloadData();
-        }}
-        onSavePersonalTransaction={params => {
-          storage.addPersonalTransaction({
-            date: params.date,
-            type: params.type,
-            category: params.category as any,
-            amountPaise: params.amountPaise,
-            description: params.description,
-          });
-          reloadData();
-        }}
       />
 
       {/* Auth & Device Verification Modal */}

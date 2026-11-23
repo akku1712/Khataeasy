@@ -122,7 +122,7 @@ export const CatalogueDownloadModal: React.FC<CatalogueDownloadModalProps> = ({
                 {t.downloadCategories || 'Offline Product & Service Catalogues'}
               </h2>
               <p className="text-xs text-slate-500">
-                Select business categories to save offline for instant billing &amp; voice search
+                Select business categories to save offline for instant billing &amp; catalogue search
               </p>
             </div>
           </div>

@@ -39,7 +39,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     { title: 'Supplier Khata (Purchases & Payments)', free: 'Unlimited', pro: 'Unlimited' },
     { title: 'Point of Sale & Billing Invoices', free: 'Basic Billing', pro: 'Unlimited GST Bills & Instant Print' },
     { title: 'Inventory & Master Catalogue', free: 'Included (Basic)', pro: 'Full Access & Low-Stock Alerts' },
-    { title: 'Multilingual Voice Khata (8 Languages)', free: 'Standard', pro: 'Unlimited Voice Entries' },
+    { title: 'Multi-Device Session Security', free: 'Single Device Protection', pro: 'Single Device + Cloud Sync Recovery' },
     { title: 'Advertisements', free: 'Supported', pro: '100% Ad-Free Experience' },
   ];
 
@@ -244,7 +244,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-500 leading-normal flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
             <span>
-              Subscription entitlements are server-verified via Firebase Firestore. Free tier users keep full offline functionality and free JSON/PDF exports forever.
+              Subscription entitlements are server-verified via Cloudflare Workers &amp; D1. Free tier users keep full offline functionality and free JSON/PDF exports forever.
             </span>
           </div>
         </div>

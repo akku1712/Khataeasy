@@ -5,8 +5,6 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  Phone,
-  Mail,
   ShieldCheck,
   ArrowRight,
   CheckCircle2,
@@ -18,11 +16,10 @@ import {
   KeyRound,
   Store,
   User as UserIcon,
-  Layers,
-  RefreshCw
+  Layers
 } from 'lucide-react';
-import { ConfirmationResult } from 'firebase/auth';
-import { authService, mapFirebaseAuthError, RegistrationPayload } from '../../services/auth/authService';
+import { authService, RegistrationPayload } from '../../services/auth/authService';
+import { isBackendConfigured } from '../../services/api/cloudflareClient';
 import { MASTER_CATEGORIES } from '../../data/masterCatalogue';
 import { SUPPORTED_LANGUAGES } from '../../i18n/translations';
 import { LanguageCode, UsageScope, UserProfile } from '../../types';
@@ -55,8 +52,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   subtitle,
 }) => {
   const [authView, setAuthView] = useState<'login' | 'register' | 'reset'>(initialMode);
-  const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('email');
-  const [registerMethod, setRegisterMethod] = useState<'email' | 'phone'>('email');
+  const previewOnly = !isBackendConfigured();
 
   // Common Auth Fields
   const [fullName, setFullName] = useState('');
@@ -78,12 +74,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [pinCode, setPinCode] = useState('');
   const [gstNumber, setGstNumber] = useState('');
 
-  // OTP State (Real Firebase RecaptchaVerifier + ConfirmationResult)
-  const [otp, setOtp] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
-  const [resendCooldown, setResendCooldown] = useState(0);
-
   // Feedback State
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -97,14 +87,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setInfoMsg(null);
     }
   }, [isOpen, initialMode]);
-
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setResendCooldown(prev => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendCooldown]);
 
   if (!isOpen) return null;
 
@@ -122,6 +104,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const cleanPhone = mobileNumber.replace(/\D/g, '');
     if (cleanPhone.length !== 10) {
       setErrorMsg('Please enter a valid 10-digit Indian mobile number (+91).');
+      return null;
+    }
+    if (!email.includes('@')) {
+      setErrorMsg('Please enter a valid Email Address.');
+      return null;
+    }
+    if (password.length < 8) {
+      setErrorMsg('Password must be at least 8 characters long.');
+      return null;
+    }
+    if (password !== confirmPassword) {
+      setErrorMsg('Password and Confirm Password do not match.');
       return null;
     }
     if (!acceptedTerms) {
@@ -150,8 +144,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return {
       fullName: fullName.trim(),
       mobileNumber: cleanPhone,
-      email: email.trim() || undefined,
-      password: password || undefined,
+      email: email.trim().toLowerCase(),
+      password,
       language,
       usageScope,
       acceptedTerms,
@@ -166,14 +160,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     };
   };
 
-  // --- Email Login ---
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
 
     if (!email.includes('@') || password.length < 6) {
-      setErrorMsg('Enter a valid email address and password.');
+      setErrorMsg('Enter a valid email address and password (min 6 characters).');
       return;
     }
 
@@ -183,13 +176,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onSuccess(profile);
       onClose();
     } catch (err: any) {
-      setErrorMsg(mapFirebaseAuthError(err));
+      setErrorMsg(err?.message || 'Unable to sign in. Please verify your credentials.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  // --- Email Registration ---
   const handleEmailRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -198,107 +190,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const payload = buildRegistrationPayload();
     if (!payload) return;
 
-    if (!email.includes('@')) {
-      setErrorMsg('Please enter a valid Email Address.');
-      return;
-    }
-    if (password.length < 8) {
-      setErrorMsg('Password must be at least 8 characters long.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setErrorMsg('Password and Confirm Password do not match.');
-      return;
-    }
-
     setIsLoading(true);
     try {
       const { user, verificationEmailSent } = await authService.registerWithEmail(payload);
       if (verificationEmailSent) {
-        setInfoMsg(`Account created! Verification email sent to ${email.trim()}.`);
+        setInfoMsg(`Account created. Verification link sent to ${payload.email}.`);
       }
       onSuccess(user);
       onClose();
     } catch (err: any) {
-      setErrorMsg(mapFirebaseAuthError(err));
+      setErrorMsg(err?.message || 'Registration failed. Please check your details and try again.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  // --- Phone OTP Send ---
-  const handleSendPhoneOtp = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setErrorMsg(null);
-    setInfoMsg(null);
-
-    if (authView === 'register') {
-      const payload = buildRegistrationPayload();
-      if (!payload) return;
-    } else {
-      const cleanPhone = mobileNumber.replace(/\D/g, '');
-      if (cleanPhone.length !== 10) {
-        setErrorMsg('Please enter a valid 10-digit Indian mobile number (+91).');
-        return;
-      }
-    }
-
-    setIsLoading(true);
-    try {
-      const result = await authService.sendPhoneOtp(mobileNumber, 'khataeasy-recaptcha-container');
-      setConfirmationResult(result);
-      setOtpSent(true);
-      setResendCooldown(60);
-      setInfoMsg(`OTP SMS requested for +91 ${mobileNumber.replace(/\D/g, '')}.`);
-    } catch (err: any) {
-      setErrorMsg(mapFirebaseAuthError(err));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // --- Phone OTP Verify ---
-  const handleVerifyPhoneOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    if (!confirmationResult) {
-      setErrorMsg('Please request an OTP first.');
-      return;
-    }
-    if (otp.trim().length !== 6) {
-      setErrorMsg('Enter the 6-digit OTP received via SMS.');
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const regPayload = authView === 'register' ? buildRegistrationPayload() || undefined : undefined;
-      const profile = await authService.confirmPhoneOtp(confirmationResult, otp, regPayload);
-      onSuccess(profile);
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(mapFirebaseAuthError(err));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // --- Google Sign-In ---
-  const handleGoogleLogin = async () => {
-    setErrorMsg(null);
-    setIsLoading(true);
-    try {
-      const profile = await authService.loginWithGoogle({ language, usageScope });
-      onSuccess(profile);
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(mapFirebaseAuthError(err));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // --- Forgot Password ---
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -309,10 +215,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
     setIsLoading(true);
     try {
-      await authService.sendPasswordReset(email);
-      setInfoMsg(`Password reset email sent to ${email.trim()}. Check your inbox/spam folder.`);
+      const message = await authService.sendPasswordReset(email);
+      setInfoMsg(message);
     } catch (err: any) {
-      setErrorMsg(mapFirebaseAuthError(err));
+      setErrorMsg(err?.message || 'Unable to request password reset right now.');
     } finally {
       setIsLoading(false);
     }
@@ -329,9 +235,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const resolvedSubtitle =
     subtitle ||
     (authView === 'register'
-      ? 'Real Firebase account with single-device security'
+      ? previewOnly
+        ? 'Frontend Preview · Local browser account binding'
+        : 'Cloudflare Workers Auth with single-device security'
       : authView === 'reset'
-      ? 'Send a real password recovery link to your email'
+      ? 'Request a password recovery link for your registered email'
+      : previewOnly
+      ? 'Frontend Preview · Any email & password works offline'
       : 'Sync profile & protect your active device');
 
   return (
@@ -350,8 +260,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+              className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+              aria-label="Close modal"
             >
               <X className="w-4 h-4" />
             </button>
@@ -364,11 +276,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 onClick={() => {
                   setAuthView('login');
-                  setOtpSent(false);
                   setErrorMsg(null);
                   setInfoMsg(null);
                 }}
-                className={`flex-1 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                className={`flex-1 py-2.5 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
                   authView === 'login'
                     ? 'bg-white text-purple-800 shadow-2xs'
                     : 'text-slate-500 hover:text-slate-700'
@@ -381,11 +292,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 onClick={() => {
                   setAuthView('register');
-                  setOtpSent(false);
                   setErrorMsg(null);
                   setInfoMsg(null);
                 }}
-                className={`flex-1 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                className={`flex-1 py-2.5 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
                   authView === 'register'
                     ? 'bg-white text-purple-800 shadow-2xs'
                     : 'text-slate-500 hover:text-slate-700'
@@ -398,6 +308,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
 
           <div className="overflow-y-auto py-3 pr-1 space-y-3 flex-1">
+            {previewOnly && (
+              <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs leading-relaxed">
+                <strong>Frontend Preview Mode:</strong> Backend API is not connected here. Sign in or create a local preview account instantly without needing server credentials.
+              </div>
+            )}
+
             {errorMsg && (
               <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
@@ -411,9 +327,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span>{infoMsg}</span>
               </div>
             )}
-
-            {/* Invisible reCAPTCHA mount point */}
-            <div id="khataeasy-recaptcha-container" />
 
             {/* VIEW: FORGOT PASSWORD */}
             {authView === 'reset' && (
@@ -432,10 +345,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2"
                 >
                   <KeyRound className="w-4 h-4" />
-                  <span>{isLoading ? 'Sending Reset Link...' : 'Send Password Reset Email'}</span>
+                  <span>{isLoading ? 'Sending Reset Request...' : 'Request Password Reset'}</span>
                 </button>
                 <button
                   type="button"
@@ -452,218 +365,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             {/* VIEW: LOGIN */}
             {authView === 'login' && (
-              <div className="space-y-3">
-                <div className="flex gap-2 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginMethod('email');
-                      setErrorMsg(null);
-                    }}
-                    className={`flex-1 py-2 rounded-xl border flex items-center justify-center gap-1.5 ${
-                      loginMethod === 'email'
-                        ? 'bg-purple-50 border-purple-500 text-purple-800'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>Email &amp; Password</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginMethod('phone');
-                      setErrorMsg(null);
-                    }}
-                    className={`flex-1 py-2 rounded-xl border flex items-center justify-center gap-1.5 ${
-                      loginMethod === 'phone'
-                        ? 'bg-purple-50 border-purple-500 text-purple-800'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>Mobile OTP (+91)</span>
-                  </button>
+              <form onSubmit={handleEmailLogin} className="space-y-3 text-xs">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
+                  />
                 </div>
-
-                {loginMethod === 'email' ? (
-                  <form onSubmit={handleEmailLogin} className="space-y-3 text-xs">
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Email Address</label>
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={e => setEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
-                      />
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="font-bold text-slate-700">Password</label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAuthView('reset');
-                            setErrorMsg(null);
-                            setInfoMsg(null);
-                          }}
-                          className="text-[11px] font-bold text-purple-700 hover:underline"
-                        >
-                          Forgot Password?
-                        </button>
-                      </div>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={isLoading}
-                      className="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2"
-                    >
-                      <span>{isLoading ? 'Signing In...' : 'Sign In'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </form>
-                ) : !otpSent ? (
-                  <form onSubmit={handleSendPhoneOtp} className="space-y-3 text-xs">
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Indian Mobile Number</label>
-                      <div className="flex rounded-xl border border-slate-200 overflow-hidden focus-within:border-purple-500">
-                        <span className="px-3 py-2.5 bg-slate-50 text-slate-700 font-bold border-r border-slate-200">
-                          +91
-                        </span>
-                        <input
-                          type="tel"
-                          value={mobileNumber}
-                          onChange={e => setMobileNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                          placeholder="10-digit mobile number"
-                          className="flex-1 px-3 py-2.5 font-bold text-slate-900 focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={isLoading}
-                      className="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2"
-                    >
-                      <span>{isLoading ? 'Sending OTP...' : 'Send OTP SMS'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleVerifyPhoneOtp} className="space-y-3 text-xs">
-                    <div className="p-2.5 rounded-xl bg-purple-50 text-purple-900 flex items-center justify-between">
-                      <span>SMS OTP sent to +91 {mobileNumber}</span>
-                      <button
-                        type="button"
-                        onClick={() => setOtpSent(false)}
-                        className="text-purple-700 font-bold underline"
-                      >
-                        Change
-                      </button>
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">6-Digit OTP</label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={otp}
-                        onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="6-digit code"
-                        className="w-full px-3 py-2.5 text-center tracking-widest text-base font-black rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={isLoading}
-                      className="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{isLoading ? 'Verifying OTP...' : 'Verify & Sign In'}</span>
-                    </button>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700">Password</label>
                     <button
                       type="button"
-                      disabled={resendCooldown > 0 || isLoading}
-                      onClick={() => handleSendPhoneOtp()}
-                      className="w-full py-1.5 text-xs font-bold text-purple-700 disabled:text-slate-400 flex items-center justify-center gap-1"
+                      onClick={() => {
+                        setAuthView('reset');
+                        setErrorMsg(null);
+                        setInfoMsg(null);
+                      }}
+                      className="text-[11px] font-bold text-purple-700 hover:underline"
                     >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>
-                        {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
-                      </span>
+                      Forgot Password?
                     </button>
-                  </form>
-                )}
-
-                <div className="relative py-1">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-slate-200" />
                   </div>
-                  <div className="relative flex justify-center text-[10px] uppercase font-bold">
-                    <span className="bg-white px-2 text-slate-400">Or continue with</span>
-                  </div>
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
+                  />
                 </div>
-
                 <button
-                  type="button"
+                  type="submit"
                   disabled={isLoading}
-                  onClick={handleGoogleLogin}
-                  className="w-full py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 font-bold text-xs flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2"
                 >
-                  <span>Continue with Google</span>
+                  <span>{isLoading ? 'Signing In...' : 'Sign In'}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
-              </div>
+              </form>
             )}
 
             {/* VIEW: REGISTRATION */}
             {authView === 'register' && (
-              <form
-                onSubmit={registerMethod === 'email' ? handleEmailRegister : handleSendPhoneOtp}
-                className="space-y-3 text-xs"
-              >
-                {/* Method selector */}
-                <div className="flex gap-2 font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegisterMethod('email');
-                      setOtpSent(false);
-                    }}
-                    className={`flex-1 py-2 rounded-xl border flex items-center justify-center gap-1.5 ${
-                      registerMethod === 'email'
-                        ? 'bg-purple-50 border-purple-500 text-purple-800'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>Email + Password</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegisterMethod('phone');
-                      setOtpSent(false);
-                    }}
-                    className={`flex-1 py-2 rounded-xl border flex items-center justify-center gap-1.5 ${
-                      registerMethod === 'phone'
-                        ? 'bg-purple-50 border-purple-500 text-purple-800'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>Mobile OTP (+91)</span>
-                  </button>
-                </div>
-
-                {/* Basic Identity */}
+              <form onSubmit={handleEmailRegister} className="space-y-3 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">Full Name *</label>
@@ -696,12 +447,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">
-                      Email Address {registerMethod === 'email' ? '*' : '(Optional)'}
-                    </label>
+                    <label className="font-bold text-slate-700 block mb-1">Email Address *</label>
                     <input
                       type="email"
-                      required={registerMethod === 'email'}
+                      required
                       value={email}
                       onChange={e => setEmail(e.target.value)}
                       placeholder="name@example.com"
@@ -724,32 +473,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 </div>
 
-                {registerMethod === 'email' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Password (min 8 chars) *</label>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        placeholder="Create strong password"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Confirm Password *</label>
-                      <input
-                        type="password"
-                        required
-                        value={confirmPassword}
-                        onChange={e => setConfirmPassword(e.target.value)}
-                        placeholder="Re-enter password"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
-                      />
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Password (min 8 chars) *</label>
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder="Create strong password"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
+                    />
                   </div>
-                )}
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Confirm Password *</label>
+                    <input
+                      type="password"
+                      required
+                      value={confirmPassword}
+                      onChange={e => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                </div>
 
                 {/* Usage Mode Selector */}
                 <div>
@@ -767,7 +514,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           key={opt.id}
                           type="button"
                           onClick={() => setUsageScope(opt.id)}
-                          className={`py-2 px-2 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all ${
+                          className={`min-h-[40px] py-2 px-2 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all ${
                             active
                               ? 'bg-purple-600 text-white border-purple-600'
                               : 'bg-slate-50 text-slate-700 border-slate-200'
@@ -781,7 +528,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 </div>
 
-                {/* Shop Fields (Shown ONLY for Shop or Both — Personal users never forced to enter shop fields) */}
+                {/* Shop Fields */}
                 {(usageScope === 'shop' || usageScope === 'both') && (
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
                     <div className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wider">
@@ -931,52 +678,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </span>
                 </label>
 
-                {registerMethod === 'phone' && otpSent ? (
-                  <div className="space-y-2.5 p-3 rounded-2xl bg-purple-50 border border-purple-200">
-                    <div className="font-bold text-purple-900">Enter 6-digit SMS OTP sent to +91 {mobileNumber}</div>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={otp}
-                      onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="6-digit OTP"
-                      className="w-full px-3 py-2 text-center tracking-widest text-base font-black rounded-xl border border-purple-300 bg-white"
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={isLoading}
-                        onClick={handleVerifyPhoneOtp}
-                        className="flex-1 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold"
-                      >
-                        {isLoading ? 'Verifying...' : 'Verify OTP & Register'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={resendCooldown > 0 || isLoading}
-                        onClick={() => handleSendPhoneOtp()}
-                        className="px-3 py-2.5 rounded-xl bg-white border border-purple-300 text-purple-800 font-bold disabled:text-slate-400"
-                      >
-                        {resendCooldown > 0 ? `${resendCooldown}s` : 'Resend'}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2 shadow-md shadow-purple-500/20"
-                  >
-                    <span>
-                      {isLoading
-                        ? 'Processing...'
-                        : registerMethod === 'email'
-                        ? 'Create Verified Account'
-                        : 'Send OTP to Register'}
-                    </span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                )}
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold flex items-center justify-center gap-2 shadow-md shadow-purple-500/20"
+                >
+                  <span>{isLoading ? 'Creating Account...' : 'Create Account'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
               </form>
             )}
           </div>

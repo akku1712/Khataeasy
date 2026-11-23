@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { doc, getDocFromServer, setDoc, collection, getDocs, serverTimestamp } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase/config';
+import { apiRequest, isBackendConfigured } from '../api/cloudflareClient';
 import {
   MASTER_CATEGORIES,
   MASTER_CATALOGUE_ITEMS,
@@ -22,53 +21,21 @@ export interface CloudCataloguePackage {
   itemsCount: number;
   packageSizeKb: number;
   items: MasterCatalogueItem[];
-  updatedAt?: any;
+  updatedAt?: string;
 }
 
 const CLOUD_CACHE_KEY = 'khata_cloud_catalogue_packages_v1';
 
 /**
- * Fetches Master Catalogue categories from Firestore `/catalogue_packages` if available,
- * while always preserving offline fallback and NEVER overwriting user-customized shop prices or stock.
+ * Fetches Master Catalogue categories from Cloudflare D1 API if configured,
+ * preserving full offline fallback to bundled Master Catalogue without overwriting custom shop prices.
  */
 export async function fetchCloudCataloguePackage(categoryId: string): Promise<CloudCataloguePackage | null> {
-  const path = `catalogue_packages/${categoryId}`;
-  try {
-    const snap = await getDocFromServer(doc(db, 'catalogue_packages', categoryId));
-    if (!snap.exists()) return null;
-    const data = snap.data() as CloudCataloguePackage;
-    cacheCloudPackage(data);
-    return data;
-  } catch (err: any) {
-    if (err?.code === 'permission-denied') {
-      handleFirestoreError(err, OperationType.GET, path);
-    }
-    return null;
-  }
-}
-
-export async function listCloudCatalogueManifest(): Promise<CloudCataloguePackage[]> {
-  try {
-    const snap = await getDocs(collection(db, 'catalogue_packages'));
-    return snap.docs.map(d => d.data() as CloudCataloguePackage);
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Admin-only action: Publishes the bundled Master Catalogue (13 categories, 84+ items)
- * into Firestore `/catalogue_packages/{categoryId}` with version metadata.
- */
-export async function publishMasterCatalogueToFirestore(actorUid: string): Promise<{
-  publishedCount: number;
-  totalItems: number;
-}> {
-  let totalItems = 0;
-  for (const cat of MASTER_CATEGORIES) {
-    const items = MASTER_CATALOGUE_ITEMS.filter(i => i.categoryId === cat.id);
-    totalItems += items.length;
-    const payload = {
+  if (!isBackendConfigured()) {
+    const cat = MASTER_CATEGORIES.find(c => c.id === categoryId);
+    if (!cat) return null;
+    const items = MASTER_CATALOGUE_ITEMS.filter(i => i.categoryId === categoryId);
+    return {
       categoryId: cat.id,
       name: cat.name,
       hindiName: cat.hindiName,
@@ -77,20 +44,47 @@ export async function publishMasterCatalogueToFirestore(actorUid: string): Promi
       version: 1,
       itemsCount: items.length,
       packageSizeKb: cat.packageSizeKb,
-      publishedBy: actorUid,
-      items: items.slice(0, 100), // Bounded array
-      updatedAt: serverTimestamp(),
+      items,
     };
-    try {
-      await setDoc(doc(db, 'catalogue_packages', cat.id), payload);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `catalogue_packages/${cat.id}`);
-    }
   }
-  return {
-    publishedCount: MASTER_CATEGORIES.length,
-    totalItems,
-  };
+
+  try {
+    const res = await apiRequest<{ categories: any[]; items: any[] }>('/api/catalogue');
+    const cat = res.categories?.find(c => c.id === categoryId);
+    if (!cat) return null;
+    const items: MasterCatalogueItem[] = (res.items || [])
+      .filter((i: any) => i.category_id === categoryId)
+      .map((i: any) => ({
+        id: i.id,
+        categoryId: i.category_id,
+        categoryName: cat.name,
+        subcategoryId: i.subcategory_id || 'general',
+        subcategoryName: i.subcategory_name || 'General',
+        name: i.name,
+        itemType: i.item_type === 'SERVICE' ? 'SERVICE' : 'PRODUCT',
+        defaultUnit: i.default_unit || 'pcs',
+        referencePricePaise: i.reference_price_paise || 0,
+        brand: i.brand || undefined,
+        isTrackedByDefault: Boolean(i.is_tracked_by_default),
+        searchKeywords: [String(i.name || '').toLowerCase()],
+      }));
+    const pkg: CloudCataloguePackage = {
+      categoryId: cat.id,
+      name: cat.name,
+      hindiName: cat.hindi_name || '',
+      description: cat.description || '',
+      iconName: cat.icon_name || 'Package',
+      version: cat.version || 1,
+      itemsCount: items.length,
+      packageSizeKb: cat.package_size_kb || 12,
+      items,
+      updatedAt: cat.updated_at,
+    };
+    cacheCloudPackage(pkg);
+    return pkg;
+  } catch {
+    return null;
+  }
 }
 
 function cacheCloudPackage(pkg: CloudCataloguePackage): void {
@@ -100,7 +94,7 @@ function cacheCloudPackage(pkg: CloudCataloguePackage): void {
     cache[pkg.categoryId] = pkg;
     localStorage.setItem(CLOUD_CACHE_KEY, JSON.stringify(cache));
   } catch {
-    // ignore storage quota issue
+    // ignore storage quota errors
   }
 }
 

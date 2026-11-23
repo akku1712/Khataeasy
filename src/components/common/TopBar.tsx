@@ -13,10 +13,10 @@ import {
   User,
   Sparkles,
   ChevronDown,
-  Repeat,
-  Mic
+  Repeat
 } from 'lucide-react';
-import { Shop, UserProfile, LanguageCode, AppMode } from '../../types';
+import { Shop, UserProfile, AppMode } from '../../types';
+import { isBackendConfigured } from '../../services/api/cloudflareClient';
 import { getTranslation } from '../../i18n/translations';
 
 interface TopBarProps {
@@ -29,7 +29,6 @@ interface TopBarProps {
   onOpenPlans: () => void;
   onOpenShopSwitch: () => void;
   onToggleMode: (newMode: AppMode) => void;
-  onOpenVoiceEntry?: () => void;
   onOpenAuth?: () => void;
 }
 
@@ -43,16 +42,18 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenPlans,
   onOpenShopSwitch,
   onToggleMode,
-  onOpenVoiceEntry,
   onOpenAuth,
 }) => {
   const t = getTranslation(user.language);
   const isShopMode = user.preferredMode === 'shop';
   const isGuest = Boolean(user.isGuest);
   const isPaid = user.plan === 'premium_monthly' || user.plan === 'premium_yearly';
+  const previewOnly = !isBackendConfigured();
 
   const statusText = !isOnline
     ? 'Offline'
+    : previewOnly
+    ? 'Preview'
     : isGuest
     ? 'Local (Guest)'
     : !isPaid
@@ -63,13 +64,15 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const statusTitle = !isOnline
     ? 'Working Offline - Data saved locally in SQLite'
+    : previewOnly
+    ? 'Frontend Preview Mode - Local browser storage & sample datasets'
     : isGuest
     ? 'Guest Mode - Stored locally on this device only'
     : !isPaid
     ? 'Free Tier - Financial ledgers stay 100% private on device'
     : pendingSyncCount > 0
-    ? `${pendingSyncCount} changes pending Firestore cloud sync`
-    : 'Paid Cloud Sync Active';
+    ? `${pendingSyncCount} changes pending Cloudflare D1 cloud sync`
+    : 'Cloudflare D1 Sync Active';
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
@@ -165,7 +168,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className={`w-3 h-3 ${
                   isPaid
                     ? pendingSyncCount > 0
-                      ? 'text-amber-600 animate-pulse'
+                      ? 'text-amber-600'
                       : 'text-emerald-600'
                     : 'text-slate-500'
                 }`}
@@ -173,18 +176,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
             <span>{statusText}</span>
           </button>
-
-          {/* Voice Khata Quick Trigger */}
-          {onOpenVoiceEntry && (
-            <button
-              onClick={onOpenVoiceEntry}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 transition-colors min-h-[36px]"
-              title="Voice Khata (8 Languages)"
-            >
-              <Mic className="w-3.5 h-3.5 text-purple-600 animate-pulse" />
-              <span className="hidden sm:inline">Voice</span>
-            </button>
-          )}
 
           {/* Language Switcher */}
           <button

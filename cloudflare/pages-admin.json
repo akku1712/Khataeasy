@@ -1,6 +1,6 @@
 {
   "name": "khataeasy-admin",
-  "role": "Isolated Platform Admin Console",
+  "role": "Isolated Single-Owner Admin Console",
   "primaryOrigin": "https://khataeasy-admin.pages.dev",
   "domain": "khataeasy-admin.pages.dev",
   "preservedCustomDomain": "admin.bsmofficial.in",
@@ -14,11 +14,12 @@
   "buildOutputDirectory": "dist-cf-admin",
   "environmentVariables": {
     "NODE_VERSION": "22",
-    "NPM_FLAGS": "--legacy-peer-deps"
+    "NPM_FLAGS": "--legacy-peer-deps",
+    "VITE_API_BASE_URL": "https://api.bsmofficial.in"
   },
   "notes": [
     "Compiles dist/index.html and dist/admin.html via Vite, then promotes dist/admin.html to dist-cf-admin/index.html.",
-    "Sets X-Robots-Tag: noindex, nofollow, strict headers, and COOP same-origin-allow-popups in dist-cf-admin/_headers.",
-    "Add khataeasy-admin.pages.dev to Firebase Console -> Authentication -> Authorized domains (keep bsmofficial.in and admin.bsmofficial.in preserved)."
+    "Sets X-Robots-Tag: noindex, nofollow and strict security headers in dist-cf-admin/_headers.",
+    "Single-Owner authentication is handled strictly by the Cloudflare Workers API + Cloudflare D1 (zero secondary admin roles)."
   ]
 }
